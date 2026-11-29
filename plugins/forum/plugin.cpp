@@ -8,6 +8,7 @@
 #include "plugin/sdk.h"
 
 #include <algorithm>
+#include <exception>
 #include <string>
 #include <utility>
 #include <vector>
@@ -136,23 +137,27 @@ nlohmann::json CreateForm(const std::string& lang) {
   };
 }
 
-nlohmann::json ListView(const ForumPage& page, const std::string& lang) {
+nlohmann::json ListView(const ForumPage& page, const std::string& lang,
+                        bool can_post) {
   nlohmann::json items = nlohmann::json::array();
   for (const auto& discussion : page.items) {
     items.push_back(DiscussionItem(discussion, lang));
   }
-  return {
+  nlohmann::json view = {
       {"type", "list"},
       {"title", Tr("论坛", "Forum", lang)},
       {"items", items},
       // Opaque cursor for the next page, empty on the last page.
       {"next", page.next},
-      {"form", CreateForm(lang)},
   };
+  // Flarum rejects posts from anonymous visitors; hide the form instead of
+  // showing one that can only fail.
+  if (can_post) view["form"] = CreateForm(lang);
+  return view;
 }
 
 nlohmann::json DetailView(const ForumThread& thread, const std::string& lang,
-                          int width) {
+                          int width, bool can_post) {
   const ForumDiscussion& discussion = thread.discussion;
   nlohmann::json meta = nlohmann::json::array();
   if (!discussion.author.empty()) {
@@ -190,8 +195,8 @@ nlohmann::json DetailView(const ForumThread& thread, const std::string& lang,
                     : discussion.title},
       {"meta", meta},
       {"body", nlohmann::json::array({text_block})},
-      {"form", ReplyForm(discussion.id, lang)},
   };
+  if (can_post) view["form"] = ReplyForm(discussion.id, lang);
   if (!thread.tags.empty()) {
     nlohmann::json tags = nlohmann::json::array();
     for (const auto& tag : thread.tags) {
@@ -238,6 +243,27 @@ class ForumExtension : public plugin::Plugin {
            R"("icon":"forum","order":20}])";
   }
 
+  // The page is also offered as a top bar shortcut, so either frontend can
+  // pin it next to its own entries.
+  std::string TopbarJson() const override {
+    return R"([{"id":"forum","title":{"zh-cn":"论坛","en-us":"Forum"},)"
+           R"("icon":"forum","kind":"page","target":"forum","order":20}])";
+  }
+
+  std::string SettingsSchemaJson() const override {
+    return R"({"fields":[{"key":"page_size",)"
+           R"("label":{"zh-cn":"每页主题数","en-us":"Topics per page"},)"
+           R"("help":{"zh-cn":"列表一页显示多少条主题（5–100）。",)"
+           R"("en-us":"How many topics one page shows (5-100)."},)"
+           R"("type":"number","default":"20"}]})";
+  }
+
+  // The forum reuses the server the client already has configured, so its
+  // address comes from the user's settings and the host keeps the token.
+  std::string ServerJson() const override {
+    return R"({"kind":"host","service":"forum"})";
+  }
+
   std::string ViewJson(const std::string& params) const override {
     const nlohmann::json query =
         nlohmann::json::parse(params, nullptr, false);
@@ -252,13 +278,13 @@ class ForumExtension : public plugin::Plugin {
       // A discussion was opened; render the thread with its replies.
       auto thread = client_.Discussion(item);
       if (!thread.ok) return ErrorView(Describe(thread.error)).dump();
-      return DetailView(thread.value, lang_, Width(query)).dump();
+      return DetailView(thread.value, lang_, Width(query), CanPost()).dump();
     }
 
     auto page =
-        client_.Discussions(kPageSize, query.value("next", std::string{}));
+        client_.Discussions(PageSize(), query.value("next", std::string{}));
     if (!page.ok) return ErrorView(Describe(page.error)).dump();
-    return ListView(page.value, lang_).dump();
+    return ListView(page.value, lang_, CanPost()).dump();
   }
 
   std::string SubmitJson(const std::string& form) const override {
@@ -287,6 +313,45 @@ class ForumExtension : public plugin::Plugin {
   }
 
  private:
+  // Topics per page. Read from the host-owned settings once; the frontend
+  // renders the schema from SettingsSchemaJson().
+  int PageSize() const {
+    if (page_size_ > 0) return page_size_;
+    int size = kPageSize;
+    const nlohmann::json settings =
+        nlohmann::json::parse(host().PluginSettings(), nullptr, false);
+    if (settings.is_object()) {
+      const nlohmann::json& values =
+          settings.contains("values") && settings.at("values").is_object()
+              ? settings.at("values")
+              : settings;
+      if (values.contains("page_size")) {
+        const nlohmann::json& raw = values.at("page_size");
+        if (raw.is_number_integer()) {
+          size = raw.get<int>();
+        } else if (raw.is_string()) {
+          try {
+            size = std::stoi(raw.get<std::string>());
+          } catch (const std::exception&) {
+            size = kPageSize;
+          }
+        }
+      }
+    }
+    page_size_ = std::clamp(size, 5, 100);
+    return page_size_;
+  }
+
+  // Anonymous visitors may read but not post. An older host returns an empty
+  // status string, in which case the previous behaviour is kept.
+  bool CanPost() const {
+    const std::string raw = host().AuthStatus();
+    if (raw.empty()) return true;
+    const nlohmann::json status = nlohmann::json::parse(raw, nullptr, false);
+    if (!status.is_object()) return true;
+    return status.value("authenticated", true);
+  }
+
   static int Width(const nlohmann::json& query) {
     int width = query.value("width", kDefaultWidth);
     return std::clamp(width, kMinWidth, kMaxWidth);
@@ -322,7 +387,7 @@ class ForumExtension : public plugin::Plugin {
                       Describe(thread.error));
     }
     return Accepted(Tr("已发布", "Posted", lang_),
-                    DetailView(thread.value, lang_, kDefaultWidth));
+                    DetailView(thread.value, lang_, kDefaultWidth, true));
   }
 
   std::string Create(const std::string& title,
@@ -354,18 +419,20 @@ class ForumExtension : public plugin::Plugin {
       auto thread = client_.Discussion(id);
       if (thread.ok) {
         return Accepted(Tr("已发布", "Posted", lang_),
-                        DetailView(thread.value, lang_, kDefaultWidth));
+                        DetailView(thread.value, lang_, kDefaultWidth, true));
       }
     }
     auto page = client_.Discussions(kPageSize);
     if (!page.ok) {
       return Accepted(Tr("已发布", "Posted", lang_), nlohmann::json::object());
     }
-    return Accepted(Tr("已发布", "Posted", lang_), ListView(page.value, lang_));
+    return Accepted(Tr("已发布", "Posted", lang_),
+                    ListView(page.value, lang_, true));
   }
 
   mutable ForumClient client_;
   std::string lang_ = "zh-cn";
+  mutable int page_size_ = 0;
 };
 
 }  // namespace spark::forum_ext

@@ -93,7 +93,7 @@ Result<nlohmann::json> ForumClient::Send(const std::string& method,
   }
 
   const std::string raw =
-      host_.Request("forum", method, path,
+      host_.Request("@self", method, path,
                     body.is_null() || body.empty()
                         ? std::string{}
                         : body.dump());

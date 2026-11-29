@@ -32,6 +32,19 @@ ABI 2（`pages_json` / `view_json` / `submit_json`），所以包依赖
 `spark-plugin-abi-2`；管理动作（置顶 / 锁定 / 隐藏 / 删除）仍是
 `manage-forum` 插件，两者可以分别安装。
 
+扩展还能声明另外几类接口（详见主项目 `dev-docs/PLUGINS.md`）：
+
+- `topbar_json`：顶栏 / 侧栏入口；
+- `settings_schema_json`：设置项，值由宿主保存在插件数据目录，
+  扩展用 `Host::PluginSettings()` / `SavePluginSettings()` 读写；
+- `server_json`：选择“不用服务器 / 复用客户端已有服务器 / 自定义服务器”，
+  请求统一写 `Host::Request("@self", ...)`，由宿主解析；
+- 宿主侧 `notify`（通知）、`auth_status` / `auth_login` / `auth_logout`
+  （登录）——身份和令牌不跨 ABI。
+
+`plugins/forum` 用 `{"kind":"host","service":"forum"}` 复用客户端已经配置的
+论坛地址，登录态决定是否显示发帖表单，设置里提供“每页主题数”。
+
 插件动作会自动成为 TUI / GTK 顶栏的候选（默认隐藏并收进“已折叠”），
 在“设置 → 顶栏元素”里可以显示、排序或移出折叠组。
 
