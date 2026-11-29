@@ -1,8 +1,8 @@
 spark-client-plugins (0.2.0) unstable; urgency=medium
 
   * Release 0.2.0.
-  * Add sparkapp-extension-platform: the platform page as an ABI 2 extension,
-    reusing the configured API server.
+  * Add the web content extensions: platform, contact, news, search and
+    home. They need sparkapp-core 0.6.0 (the shell no longer ships pages).
   * Release archives now include the extension packages and modules; 0.1.0
     staged only sparkapp-plugin-*.deb and spark-manage-*.so.
 
