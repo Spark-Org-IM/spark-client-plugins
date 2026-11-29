@@ -73,3 +73,12 @@ Description: search page for Spark ORG clients
  Adds the cross-category search page to the Spark ORG clients: news,
  contacts and platforms in one result list. Requests are proxied by the
  client, so the extension never receives account tokens.
+
+# The home dashboard: site name, pinned picks and the latest news.
+Package: sparkapp-extension-home
+Architecture: any
+Depends: sparkapp-core (>= 0.5.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Description: home page for Spark ORG clients
+ Adds the home dashboard (pinned picks and latest news) to the Spark ORG
+ clients. Managing the picks stays in sparkapp-plugin-news. Requests are
+ proxied by the client, so the extension never receives account tokens.

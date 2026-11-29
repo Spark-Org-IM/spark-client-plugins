@@ -125,6 +125,11 @@ spark_add_extension(spark-extension-search sparkapp-extension-search
   plugins/contact/view.cpp
   plugins/platform/view.cpp)
 
+spark_add_extension(spark-extension-home sparkapp-extension-home
+  plugins/home/plugin.cpp
+  plugins/home/view.cpp
+  plugins/news/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -223,4 +228,20 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-search-tests
            COMMAND spark-extension-search-tests)
+
+  add_executable(spark-extension-home-tests
+    plugins/home/tests/test_home.cpp
+    plugins/home/view.cpp
+    plugins/news/view.cpp
+  )
+  target_include_directories(spark-extension-home-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-home-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-home-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-home-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-home-tests
+           COMMAND spark-extension-home-tests)
 endif()
