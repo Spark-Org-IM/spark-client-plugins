@@ -3,7 +3,7 @@
 官方提供的可安装插件，**独立于主项目**：不放进 `spark-client` 的源码树，
 不参与它的构建、测试或打包。主项目只负责加载插件和提供稳定的 C ABI。
 
-每个插件都是单独的共享对象，只使用 `plugin/api.h` / `plugin/sdk.h`，
+每个插件/扩展都是单独的共享对象，只使用 `plugin/api.h` / `plugin/sdk.h`，
 不链接 `spark_core`、GTK 或 FTXUI。客户端没装插件时行为完全不变。
 
 ## 插件
@@ -15,6 +15,22 @@
 
 `manage-forum` 不声明主站令牌 scope：它使用的是论坛账号，最终权限由论坛
 判断。插件只把 JSON 交给客户端代理，永远看不到令牌。
+
+## 扩展
+
+扩展和插件用同一套 ABI，但贡献的是**页面**而不是一次性动作：客户端问宿主
+要页面列表，再渲染扩展返回的视图文档（`list` / `detail` / `text` /
+`error` 加附带表单）。因此论坛页在 TUI 和 GTK 里长得一致，前端也不需要为
+每个功能写代码。
+
+| 目录 | id | 作用 | 所需权限 |
+| --- | --- | --- | --- |
+| `plugins/forum` | `forum` | 论坛页面：主题列表、主题详情、回复、发新帖 | 论坛账号自身的权限 |
+
+`plugins/forum` 取代 0.5.0 之前编进 `sparkapp-core` 的论坛页。它需要
+ABI 2（`pages_json` / `view_json` / `submit_json`），所以包依赖
+`spark-plugin-abi-2`；管理动作（置顶 / 锁定 / 隐藏 / 删除）仍是
+`manage-forum` 插件，两者可以分别安装。
 
 插件动作会自动成为 TUI / GTK 顶栏的候选（默认隐藏并收进“已折叠”），
 在“设置 → 顶栏元素”里可以显示、排序或移出折叠组。
@@ -33,7 +49,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-产物是 `build/spark-manage-news.so` 和 `build/spark-manage-forum.so`。
+产物是 `build/spark-manage-news.so`、`build/spark-manage-forum.so` 和
+`build/sparkapp-extension-forum.so`。
 
 需要 Debian 二进制包和源码包时，用仓库自带的 `debian/`：
 
@@ -45,7 +62,8 @@ packaging/build-source.sh
 
 - 二进制包在仓库的上级目录：
   `sparkapp-plugin-news_<version>_<arch>.deb`、
-  `sparkapp-plugin-forum_<version>_<arch>.deb`
+  `sparkapp-plugin-forum_<version>_<arch>.deb`、
+  `sparkapp-extension-forum_<version>_<arch>.deb`
 - 源码包在 `build/source/`：`.dsc`、`.tar.xz`、`.changes`、`.buildinfo`
 
 ## 安装
@@ -53,7 +71,8 @@ packaging/build-source.sh
 `.deb` 安装（推荐）：
 
 ```sh
-sudo apt install ./sparkapp-plugin-news_*.deb ./sparkapp-plugin-forum_*.deb
+sudo apt install ./sparkapp-plugin-news_*.deb ./sparkapp-plugin-forum_*.deb \
+                 ./sparkapp-extension-forum_*.deb
 ```
 
 包依赖 `sparkapp-core` 和虚拟包 `spark-plugin-abi-<N>`；旧版 core 没有插件
@@ -71,6 +90,7 @@ SDK 时会被 `apt` 拒绝，不会装上不兼容的插件。
 ```sh
 mkdir -p ~/.local/share/spark-client/plugins
 cp build/spark-manage-news.so build/spark-manage-forum.so \
+  build/sparkapp-extension-forum.so \
   ~/.local/share/spark-client/plugins/
 ```
 

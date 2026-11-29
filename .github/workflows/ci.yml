@@ -48,13 +48,18 @@ jobs:
 
       - name: Resolve plugin SDK revision
         id: sdk
+        env:
+          # Repository variable so a branch can be tested against an
+          # unmerged SDK change; unset means main.
+          SDK_REF: ${{ vars.SPARK_CLIENT_REF || 'main' }}
         run: |
           sha=$(git ls-remote https://github.com/Spark-Org-IM/spark-client.git \
-                  refs/heads/main | cut -f1)
+                  "refs/heads/${SDK_REF}" | cut -f1)
           if [ -z "$sha" ]; then
-            echo "cannot resolve the spark-client main branch" >&2
+            echo "cannot resolve spark-client ${SDK_REF}" >&2
             exit 1
           fi
+          echo "ref=${SDK_REF}" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached plugin SDK
@@ -66,9 +71,11 @@ jobs:
 
       - name: Fetch plugin SDK
         if: steps.sdk-cache.outputs.cache-hit != 'true'
+        env:
+          SDK_REF: ${{ steps.sdk.outputs.ref }}
         run: |
           mkdir -p .sdk
-          git clone --depth 1 \
+          git clone --depth 1 --branch "${SDK_REF}" \
             https://github.com/Spark-Org-IM/spark-client.git \
             .sdk/spark-client
 
