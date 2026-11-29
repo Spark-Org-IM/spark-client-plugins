@@ -73,8 +73,36 @@ function(spark_add_plugin target source)
           LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/spark-client/plugins")
 endfunction()
 
+# Extensions contribute pages through the ABI 2 view model instead of one-shot
+# actions. They are still plain modules: no link to the client's core.
+#
+# Sources include each other as "forum/<file>.h", so plugins/ is on the
+# include path and the directory name doubles as the include prefix.
+function(spark_add_extension target output_name)
+  add_library(${target} MODULE ${ARGN})
+  target_include_directories(${target} PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(${target} PRIVATE spark_plugin_json)
+  target_compile_options(${target} PRIVATE ${SPARK_PLUGINS_WARNING_FLAGS})
+  target_compile_definitions(${target} PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  set_target_properties(${target} PROPERTIES
+    PREFIX ""
+    OUTPUT_NAME ${output_name})
+  install(TARGETS ${target}
+          LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}/spark-client/plugins")
+endfunction()
+
 spark_add_plugin(spark-manage-news plugins/manage-news/manage_news.cpp)
 spark_add_plugin(spark-manage-forum plugins/manage-forum/manage_forum.cpp)
+
+spark_add_extension(spark-extension-forum sparkapp-extension-forum
+  plugins/forum/plugin.cpp
+  plugins/forum/client.cpp
+  plugins/forum/models.cpp
+  plugins/forum/text.cpp
+  plugins/forum/view.cpp)
 
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
@@ -89,4 +117,24 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   add_test(NAME spark-plugin-tests COMMAND spark-plugin-tests
            "$<TARGET_FILE:spark-manage-news>"
            "$<TARGET_FILE:spark-manage-forum>")
+
+  # The forum extension is unit-tested instead of only being loaded: its JSON
+  # parsing and view rendering are the part that is worth covering.
+  add_executable(spark-extension-forum-tests
+    plugins/forum/tests/test_forum.cpp
+    plugins/forum/client.cpp
+    plugins/forum/models.cpp
+    plugins/forum/text.cpp
+    plugins/forum/view.cpp
+  )
+  target_include_directories(spark-extension-forum-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-forum-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-forum-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-forum-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-forum-tests
+           COMMAND spark-extension-forum-tests)
 endif()

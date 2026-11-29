@@ -24,3 +24,15 @@ Description: Spark ORG forum management plugin
  Optional plugin for the Spark ORG clients. Adds discussion creation,
  replies, moderation (sticky, locked, hidden) and deletion. The plugin
  uses the forum account through the client and never receives tokens.
+
+# The forum browsing pages, contributed through the ABI 2 view model. The
+# management actions are a separate plugin (sparkapp-plugin-forum) so either
+# can be installed on its own.
+Package: sparkapp-extension-forum
+Architecture: any
+Depends: sparkapp-core (>= 0.5.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Description: forum pages for Spark ORG clients
+ Adds the forum page to the Spark ORG clients: discussion lists, threads,
+ replies and new topics. It supersedes the forum pages that were compiled
+ into sparkapp-core before 0.5.0. Requests are proxied by the client, so
+ the extension never receives account tokens.
