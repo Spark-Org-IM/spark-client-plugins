@@ -63,3 +63,13 @@ Description: news page for Spark ORG clients
  Adds the news list and detail pages to the Spark ORG clients. Editing,
  deletion and home-page picks remain in sparkapp-plugin-news. Requests are
  proxied by the client, so the extension never receives account tokens.
+
+# The search page. It is the first page with an input, which the ABI 2 view
+# model expresses as an `input` node on a list.
+Package: sparkapp-extension-search
+Architecture: any
+Depends: sparkapp-core (>= 0.5.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Description: search page for Spark ORG clients
+ Adds the cross-category search page to the Spark ORG clients: news,
+ contacts and platforms in one result list. Requests are proxied by the
+ client, so the extension never receives account tokens.

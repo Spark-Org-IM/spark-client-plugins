@@ -116,6 +116,15 @@ spark_add_extension(spark-extension-news sparkapp-extension-news
   plugins/news/plugin.cpp
   plugins/news/view.cpp)
 
+# Search reuses the three detail renderers so a result opens exactly like the
+# page it came from.
+spark_add_extension(spark-extension-search sparkapp-extension-search
+  plugins/search/plugin.cpp
+  plugins/search/view.cpp
+  plugins/news/view.cpp
+  plugins/contact/view.cpp
+  plugins/platform/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -196,4 +205,22 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-news-tests
            COMMAND spark-extension-news-tests)
+
+  add_executable(spark-extension-search-tests
+    plugins/search/tests/test_search.cpp
+    plugins/search/view.cpp
+    plugins/news/view.cpp
+    plugins/contact/view.cpp
+    plugins/platform/view.cpp
+  )
+  target_include_directories(spark-extension-search-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-search-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-search-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-search-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-search-tests
+           COMMAND spark-extension-search-tests)
 endif()
