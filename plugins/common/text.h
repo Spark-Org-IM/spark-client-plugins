@@ -1,8 +1,12 @@
 #pragma once
 
 #include <cstddef>
+#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include <nlohmann/json.hpp>
 
 namespace spark::plugin_common {
 
@@ -130,6 +134,119 @@ inline std::string ToLower(std::string s) {
 inline std::string Tr(const std::string& zh, const std::string& en,
                       const std::string& lang) {
   return ToLower(Trim(lang)).rfind("en", 0) == 0 ? en : zh;
+}
+
+inline std::vector<std::string> SplitLines(const std::string& text) {
+  std::vector<std::string> out;
+  std::istringstream in(text);
+  std::string line;
+  while (std::getline(in, line)) out.push_back(line);
+  if (!text.empty() && text.back() == '\n') out.emplace_back();
+  return out;
+}
+
+// Collapses repeated blank lines and trims every line.
+inline std::string NormalizePlainText(const std::string& input) {
+  const std::vector<std::string> lines = SplitLines(input);
+  std::string out;
+  bool pending_blank = false;
+  for (const std::string& line : lines) {
+    const std::string trimmed = Trim(line);
+    if (trimmed.empty()) {
+      if (!out.empty()) pending_blank = true;
+      continue;
+    }
+    if (!out.empty()) out += pending_blank ? "\n\n" : "\n";
+    out += trimmed;
+    pending_blank = false;
+  }
+  return out;
+}
+
+inline std::string DecodeHtmlEntities(const std::string& input) {
+  static const std::pair<const char*, const char*> kEntities[] = {
+      {"&amp;", "&"},   {"&lt;", "<"},    {"&gt;", ">"},
+      {"&quot;", "\""}, {"&#39;", "'"},   {"&#x27;", "'"},
+      {"&apos;", "'"},  {"&nbsp;", " "},  {"&mdash;", "\xE2\x80\x94"},
+      {"&ndash;", "\xE2\x80\x93"},      {"&hellip;", "\xE2\x80\xA6"},
+  };
+  std::string out = input;
+  for (const auto& [from, to] : kEntities) {
+    const std::size_t from_len = std::char_traits<char>::length(from);
+    const std::size_t to_len = std::char_traits<char>::length(to);
+    std::size_t position = 0;
+    while ((position = out.find(from, position)) != std::string::npos) {
+      out.replace(position, from_len, to);
+      position += to_len;
+    }
+  }
+  return out;
+}
+
+// Collapses HTML block tags into blank-line separated plain text.
+inline std::string StripHtml(const std::string& html) {
+  std::string stripped;
+  stripped.reserve(html.size());
+  for (std::size_t i = 0; i < html.size();) {
+    if (html[i] != '<') {
+      stripped.push_back(html[i++]);
+      continue;
+    }
+    const std::size_t end = html.find('>', i);
+    if (end == std::string::npos) {
+      stripped.append(html, i, std::string::npos);
+      break;
+    }
+    std::string tag = ToLower(Trim(html.substr(i + 1, end - i - 1)));
+    if (!tag.empty() && tag.front() == '/') tag.erase(0, 1);
+    const std::size_t attributes = tag.find_first_of(" \t\r\n/");
+    if (attributes != std::string::npos) tag.erase(attributes);
+    if (tag == "br" || tag == "p" || tag == "div" || tag == "li" ||
+        tag == "tr" || tag == "blockquote" || tag == "pre" || tag == "h1" ||
+        tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" ||
+        tag == "h6") {
+      stripped.push_back('\n');
+    }
+    i = end + 1;
+  }
+  return NormalizePlainText(DecodeHtmlEntities(stripped));
+}
+
+// Truncates an ISO date by accuracy: year -> 2026, day -> 2026-11-29.
+inline std::string FormatDate(const std::string& start,
+                              const std::string& accuracy) {
+  std::string value = Trim(start);
+  if (value.empty()) return value;
+  if (value.size() > 10 && value[10] == 'T') value[10] = ' ';
+  std::size_t length = value.size();
+  const std::string unit = ToLower(Trim(accuracy));
+  if (unit == "year") {
+    length = 4;
+  } else if (unit == "month") {
+    length = 7;
+  } else if (unit == "day") {
+    length = 10;
+  } else if (unit == "hour") {
+    length = 13;
+  } else if (unit == "minute") {
+    length = 16;
+  } else if (unit == "second") {
+    length = 19;
+  }
+  if (length < value.size()) value.resize(length);
+  return value;
+}
+
+// Formats the API `date` field: a string or {"start","accuracy"}.
+inline std::string FormatDateField(const nlohmann::json& object) {
+  if (!object.is_object() || !object.contains("date")) return {};
+  const nlohmann::json& date = object.at("date");
+  if (date.is_string()) return date.get<std::string>();
+  if (date.is_object()) {
+    return FormatDate(date.value("start", std::string{}),
+                      date.value("accuracy", std::string{}));
+  }
+  return {};
 }
 
 }  // namespace spark::plugin_common

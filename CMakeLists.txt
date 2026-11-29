@@ -112,6 +112,10 @@ spark_add_extension(spark-extension-contact sparkapp-extension-contact
   plugins/contact/plugin.cpp
   plugins/contact/view.cpp)
 
+spark_add_extension(spark-extension-news sparkapp-extension-news
+  plugins/news/plugin.cpp
+  plugins/news/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -177,4 +181,19 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-contact-tests
            COMMAND spark-extension-contact-tests)
+
+  add_executable(spark-extension-news-tests
+    plugins/news/tests/test_news.cpp
+    plugins/news/view.cpp
+  )
+  target_include_directories(spark-extension-news-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-news-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-news-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-news-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-news-tests
+           COMMAND spark-extension-news-tests)
 endif()
