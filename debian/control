@@ -44,3 +44,12 @@ Depends: sparkapp-core (>= 0.5.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc
 Description: platform page for Spark ORG clients
  Adds the platform list and detail pages to the Spark ORG clients. Requests
  are proxied by the client, so the extension never receives account tokens.
+
+# The contact page, contributed through the ABI 2 view model.
+Package: sparkapp-extension-contact
+Architecture: any
+Depends: sparkapp-core (>= 0.5.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Description: contact page for Spark ORG clients
+ Adds the contact list and detail pages to the Spark ORG clients, including
+ the PGP public key import. Requests are proxied by the client, so the
+ extension never receives account tokens or the keyring.

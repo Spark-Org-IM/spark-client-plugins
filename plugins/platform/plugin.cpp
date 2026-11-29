@@ -14,11 +14,15 @@
 
 #include <nlohmann/json.hpp>
 
-#include "platform/text.h"
+#include "common/text.h"
 #include "platform/view.h"
 
 namespace spark::platform_ext {
 namespace {
+
+using plugin_common::ToLower;
+using plugin_common::Trim;
+using plugin_common::Tr;
 
 constexpr int kDefaultPageSize = 20;
 constexpr int kDefaultWidth = 80;

@@ -4,10 +4,14 @@
 #include <string>
 #include <vector>
 
-#include "platform/text.h"
+#include "common/text.h"
 
 namespace spark::platform_ext {
 namespace {
+
+using plugin_common::Trim;
+using plugin_common::Tr;
+using plugin_common::WrapText;
 
 constexpr int kMinWidth = 40;
 constexpr int kMaxWidth = 200;

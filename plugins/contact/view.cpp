@@ -1,0 +1,145 @@
+#include "contact/view.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "common/text.h"
+
+namespace spark::contact_ext {
+namespace {
+
+using plugin_common::Tr;
+
+std::string Text(const nlohmann::json& object, const char* key) {
+  if (!object.is_object() || !object.contains(key)) return {};
+  const nlohmann::json& value = object.at(key);
+  return value.is_string() ? value.get<std::string>() : std::string{};
+}
+
+std::string JoinStrings(const nlohmann::json& array) {
+  if (!array.is_array()) return {};
+  std::string out;
+  for (const auto& entry : array) {
+    if (!entry.is_string()) continue;
+    if (!out.empty()) out += " / ";
+    out += entry.get<std::string>();
+  }
+  return out;
+}
+
+// homepages and social links are [{name,url}]; render name (url).
+std::string JoinLinks(const nlohmann::json& array) {
+  if (!array.is_array()) return {};
+  std::string out;
+  for (const auto& entry : array) {
+    if (!entry.is_object()) continue;
+    const std::string name = entry.value("name", std::string{});
+    const std::string url = entry.value("url", std::string{});
+    if (name.empty() && url.empty()) continue;
+    if (!out.empty()) out += " / ";
+    if (name.empty()) {
+      out += url;
+    } else if (url.empty()) {
+      out += name;
+    } else {
+      out += name + " (" + url + ")";
+    }
+  }
+  return out;
+}
+
+void AddMeta(nlohmann::json& meta, const std::string& label,
+             const std::string& value) {
+  if (value.empty()) return;
+  meta.push_back({{"label", label}, {"value", value}});
+}
+
+}  // namespace
+
+nlohmann::json ErrorView(const std::string& message) {
+  return {{"type", "error"}, {"message", message}};
+}
+
+nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
+  nlohmann::json items = nlohmann::json::array();
+  if (page.is_object() && page.contains("items") && page.at("items").is_array()) {
+    for (const auto& entry : page.at("items")) {
+      if (!entry.is_object()) continue;
+      const std::string slug = Text(entry, "slug");
+      if (slug.empty()) continue;
+      nlohmann::json item = {
+          {"id", slug},
+          {"title", Text(entry, "name")},
+          {"subtitle", Text(entry, "title")},
+      };
+      const std::string url = Text(entry, "url");
+      if (!url.empty()) item["url"] = url;
+      items.push_back(std::move(item));
+    }
+  }
+
+  nlohmann::json view = {
+      {"type", "list"},
+      {"title", Tr("联系", "Contacts", lang)},
+      {"items", std::move(items)},
+  };
+  if (page.is_object() && page.value("hasMore", false)) {
+    const int limit = page.value("limit", 20);
+    const int offset = page.value("offset", 0);
+    view["next"] = std::to_string(offset + limit);
+  }
+  return view;
+}
+
+nlohmann::json DetailView(const nlohmann::json& item, const std::string& lang,
+                          int width) {
+  (void)width;  // the detail has no wrapping text
+  nlohmann::json meta = nlohmann::json::array();
+  AddMeta(meta, Tr("职务", "Title", lang), Text(item, "title"));
+
+  std::string tel = JoinStrings(item.contains("tel") ? item.at("tel")
+                                                    : nlohmann::json{});
+  const std::string tel_extra =
+      JoinStrings(item.contains("telExtra") ? item.at("telExtra")
+                                            : nlohmann::json{});
+  if (!tel_extra.empty()) tel += (tel.empty() ? "" : " / ") + tel_extra;
+  AddMeta(meta, Tr("电话", "Phone", lang), tel);
+
+  std::string email = JoinStrings(item.contains("email") ? item.at("email")
+                                                        : nlohmann::json{});
+  const std::string email_extra =
+      JoinStrings(item.contains("emailExtra") ? item.at("emailExtra")
+                                              : nlohmann::json{});
+  if (!email_extra.empty()) email += (email.empty() ? "" : " / ") + email_extra;
+  AddMeta(meta, Tr("邮箱", "Email", lang), email);
+
+  std::string homepage = JoinLinks(
+      item.contains("homepage") ? item.at("homepage") : nlohmann::json{});
+  const std::string homepage_extra =
+      JoinLinks(item.contains("homepageExtra") ? item.at("homepageExtra")
+                                                : nlohmann::json{});
+  if (!homepage_extra.empty()) {
+    homepage += (homepage.empty() ? "" : " / ") + homepage_extra;
+  }
+  AddMeta(meta, Tr("主页", "Homepage", lang), homepage);
+  AddMeta(meta, Tr("社交", "Social", lang),
+          JoinLinks(item.contains("social") ? item.at("social")
+                                            : nlohmann::json{}));
+  AddMeta(meta, "PGP", Text(item, "pgpFingerprint"));
+
+  nlohmann::json view = {
+      {"type", "detail"},
+      {"item", Text(item, "slug")},
+      {"title", Text(item, "name")},
+      {"meta", std::move(meta)},
+  };
+  const std::string url = Text(item, "url");
+  if (!url.empty()) view["url"] = url;
+  // The frontend offers to import it; the extension never runs gpg.
+  const std::string pgp_key = Text(item, "pgpKey");
+  if (!pgp_key.empty()) view["pgp_key"] = pgp_key;
+  return view;
+}
+
+}  // namespace spark::contact_ext

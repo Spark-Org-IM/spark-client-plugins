@@ -3,7 +3,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "platform/text.h"
+#include "common/text.h"
 #include "platform/view.h"
 
 namespace {
@@ -68,10 +68,10 @@ int main() {
   // Long text is wrapped to the requested width; no line is wider.
   std::string long_text;
   for (int i = 0; i < 40; ++i) long_text += "平台简介 ";
-  const auto lines = spark::platform_ext::WrapText(long_text, 20);
+  const auto lines = spark::plugin_common::WrapText(long_text, 20);
   if (lines.size() < 2) return Fail("text was not wrapped");
   for (const std::string& line : lines) {
-    if (spark::platform_ext::DisplayWidth(line) > 20) {
+    if (spark::plugin_common::DisplayWidth(line) > 20) {
       return Fail("wrapped line too wide");
     }
   }

@@ -27,6 +27,7 @@
 | --- | --- | --- | --- |
 | `plugins/forum` | `forum` | 论坛页面：主题列表、主题详情、回复、发新帖 | 论坛账号自身的权限 |
 | `plugins/platform` | `platform` | 平台页面：列表、详情、打开外链 | 无（复用主站 API） |
+| `plugins/contact` | `contact` | 联系页面：列表、详情、PGP 公钥导入 | 无（复用主站 API） |
 
 `plugins/forum` 取代 0.5.0 之前编进 `sparkapp-core` 的论坛页。它需要
 ABI 2（`pages_json` / `view_json` / `submit_json`），所以包依赖

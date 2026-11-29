@@ -4,11 +4,12 @@
 #include <string>
 #include <vector>
 
-namespace spark::platform_ext {
+namespace spark::plugin_common {
 
-// The small text helpers this extension needs. An extension must not link
-// against spark_core, so it carries its own copy instead of reaching into the
-// host's private symbols.
+// Text helpers shared by the official extensions. An extension must not link
+// against spark_core, so this header carries its own copies instead of
+// reaching into the host's private symbols. It is header-only: every module
+// keeps its own inline copy.
 
 // Decodes one UTF-8 code point at `i`. Returns the number of bytes consumed,
 // or 0 at the end of the string.
@@ -131,4 +132,4 @@ inline std::string Tr(const std::string& zh, const std::string& en,
   return ToLower(Trim(lang)).rfind("en", 0) == 0 ? en : zh;
 }
 
-}  // namespace spark::platform_ext
+}  // namespace spark::plugin_common

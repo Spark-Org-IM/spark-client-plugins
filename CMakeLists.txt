@@ -108,6 +108,10 @@ spark_add_extension(spark-extension-platform sparkapp-extension-platform
   plugins/platform/plugin.cpp
   plugins/platform/view.cpp)
 
+spark_add_extension(spark-extension-contact sparkapp-extension-contact
+  plugins/contact/plugin.cpp
+  plugins/contact/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -158,4 +162,19 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-platform-tests
            COMMAND spark-extension-platform-tests)
+
+  add_executable(spark-extension-contact-tests
+    plugins/contact/tests/test_contact.cpp
+    plugins/contact/view.cpp
+  )
+  target_include_directories(spark-extension-contact-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-contact-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-contact-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-contact-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-contact-tests
+           COMMAND spark-extension-contact-tests)
 endif()
