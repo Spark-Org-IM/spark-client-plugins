@@ -1,3 +1,13 @@
+spark-client-plugins (0.2.0) unstable; urgency=medium
+
+  * Release 0.2.0.
+  * Add sparkapp-extension-platform: the platform page as an ABI 2 extension,
+    reusing the configured API server.
+  * Release archives now include the extension packages and modules; 0.1.0
+    staged only sparkapp-plugin-*.deb and spark-manage-*.so.
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Sun, 29 Nov 2026 18:10:00 +0800
+
 spark-client-plugins (0.1.0) unstable; urgency=medium
 
   * Release 0.1.0.

@@ -27,6 +27,7 @@ rm -rf "$stage/debian/.debhelper" "$stage/debian/tmp" \
        "$stage/debian/sparkapp-plugin-news" \
        "$stage/debian/sparkapp-plugin-forum" \
        "$stage/debian/sparkapp-extension-forum" \
+       "$stage/debian/sparkapp-extension-platform" \
        "$stage"/debian/*.substvars "$stage"/debian/*.debhelper.log \
        "$stage"/obj-* "$stage"/build
 sed -i "1s/^[^(]* ([^)]*)/${source_name} (${version})/" "$stage/debian/changelog"

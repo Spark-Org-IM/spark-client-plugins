@@ -36,3 +36,11 @@ Description: forum pages for Spark ORG clients
  replies and new topics. It supersedes the forum pages that were compiled
  into sparkapp-core before 0.5.0. Requests are proxied by the client, so
  the extension never receives account tokens.
+
+# The platform page, contributed through the ABI 2 view model.
+Package: sparkapp-extension-platform
+Architecture: any
+Depends: sparkapp-core (>= 0.5.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Description: platform page for Spark ORG clients
+ Adds the platform list and detail pages to the Spark ORG clients. Requests
+ are proxied by the client, so the extension never receives account tokens.

@@ -104,6 +104,10 @@ spark_add_extension(spark-extension-forum sparkapp-extension-forum
   plugins/forum/text.cpp
   plugins/forum/view.cpp)
 
+spark_add_extension(spark-extension-platform sparkapp-extension-platform
+  plugins/platform/plugin.cpp
+  plugins/platform/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -137,4 +141,21 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-forum-tests
            COMMAND spark-extension-forum-tests)
+
+  # The platform extension is mostly JSON shaping and text wrapping, which is
+  # exactly what a unit test can cover without a host.
+  add_executable(spark-extension-platform-tests
+    plugins/platform/tests/test_platform.cpp
+    plugins/platform/view.cpp
+  )
+  target_include_directories(spark-extension-platform-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-platform-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-platform-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-platform-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-platform-tests
+           COMMAND spark-extension-platform-tests)
 endif()
