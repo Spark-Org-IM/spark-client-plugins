@@ -104,6 +104,32 @@ spark_add_extension(spark-extension-forum sparkapp-extension-forum
   plugins/forum/text.cpp
   plugins/forum/view.cpp)
 
+spark_add_extension(spark-extension-platform sparkapp-extension-platform
+  plugins/platform/plugin.cpp
+  plugins/platform/view.cpp)
+
+spark_add_extension(spark-extension-contact sparkapp-extension-contact
+  plugins/contact/plugin.cpp
+  plugins/contact/view.cpp)
+
+spark_add_extension(spark-extension-news sparkapp-extension-news
+  plugins/news/plugin.cpp
+  plugins/news/view.cpp)
+
+# Search reuses the three detail renderers so a result opens exactly like the
+# page it came from.
+spark_add_extension(spark-extension-search sparkapp-extension-search
+  plugins/search/plugin.cpp
+  plugins/search/view.cpp
+  plugins/news/view.cpp
+  plugins/contact/view.cpp
+  plugins/platform/view.cpp)
+
+spark_add_extension(spark-extension-home sparkapp-extension-home
+  plugins/home/plugin.cpp
+  plugins/home/view.cpp
+  plugins/news/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -137,4 +163,85 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-forum-tests
            COMMAND spark-extension-forum-tests)
+
+  # The platform extension is mostly JSON shaping and text wrapping, which is
+  # exactly what a unit test can cover without a host.
+  add_executable(spark-extension-platform-tests
+    plugins/platform/tests/test_platform.cpp
+    plugins/platform/view.cpp
+  )
+  target_include_directories(spark-extension-platform-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-platform-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-platform-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-platform-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-platform-tests
+           COMMAND spark-extension-platform-tests)
+
+  add_executable(spark-extension-contact-tests
+    plugins/contact/tests/test_contact.cpp
+    plugins/contact/view.cpp
+  )
+  target_include_directories(spark-extension-contact-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-contact-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-contact-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-contact-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-contact-tests
+           COMMAND spark-extension-contact-tests)
+
+  add_executable(spark-extension-news-tests
+    plugins/news/tests/test_news.cpp
+    plugins/news/view.cpp
+  )
+  target_include_directories(spark-extension-news-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-news-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-news-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-news-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-news-tests
+           COMMAND spark-extension-news-tests)
+
+  add_executable(spark-extension-search-tests
+    plugins/search/tests/test_search.cpp
+    plugins/search/view.cpp
+    plugins/news/view.cpp
+    plugins/contact/view.cpp
+    plugins/platform/view.cpp
+  )
+  target_include_directories(spark-extension-search-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-search-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-search-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-search-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-search-tests
+           COMMAND spark-extension-search-tests)
+
+  add_executable(spark-extension-home-tests
+    plugins/home/tests/test_home.cpp
+    plugins/home/view.cpp
+    plugins/news/view.cpp
+  )
+  target_include_directories(spark-extension-home-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-home-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-home-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-home-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-home-tests
+           COMMAND spark-extension-home-tests)
 endif()

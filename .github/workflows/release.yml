@@ -110,11 +110,13 @@ jobs:
       - name: Stage packages and plugin modules
         run: |
           mkdir -p "stage/linux-${{ matrix.arch }}"
-          cp ../sparkapp-plugin-*.deb "stage/linux-${{ matrix.arch }}/"
+          cp ../sparkapp-*.deb "stage/linux-${{ matrix.arch }}/"
           cp ../spark-client-plugins_*.changes \
              ../spark-client-plugins_*.buildinfo \
              "stage/linux-${{ matrix.arch }}/"
           find obj-* -maxdepth 1 -name 'spark-manage-*.so' \
+            -exec cp {} "stage/linux-${{ matrix.arch }}/" \;
+          find obj-* -maxdepth 1 -name 'sparkapp-extension-*.so' \
             -exec cp {} "stage/linux-${{ matrix.arch }}/" \;
           ls -l "stage/linux-${{ matrix.arch }}"
 
