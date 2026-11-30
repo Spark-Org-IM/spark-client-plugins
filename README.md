@@ -89,8 +89,27 @@ packaging/build-source.sh
 `.deb` 安装（推荐）：
 
 ```sh
-sudo apt install ./sparkapp-plugin-news_*.deb ./sparkapp-plugin-forum_*.deb \
-                 ./sparkapp-extension-forum_*.deb
+# 从源码构建
+sudo apt install ./sparkapp-extension-forum_*.deb
+
+# 从 Release 的 all 包（每个扩展一个目录）
+arch=$(dpkg --print-architecture)
+tar -xzf spark-client-plugins_<version>_all.tar.gz
+sudo apt install ./spark-client-plugins-<version>/extensions/forum/*_${arch}.deb
+# 全部扩展 + 管理插件
+sudo apt install ./spark-client-plugins-<version>/extensions/*/*_${arch}.deb \
+                 ./spark-client-plugins-<version>/plugins/*/*_${arch}.deb
+```
+
+`all` 包的目录结构（`<id>` 就是扩展 / 插件 id）：
+
+```text
+spark-client-plugins-<version>/
+├── extensions/<id>/    # sparkapp-extension-<id> 的 amd64 + arm64 .deb
+├── plugins/<id>/       # sparkapp-plugin-<id> 的 amd64 + arm64 .deb
+├── modules/<arch>/     # 未打包的 .so（手工安装用）
+├── source/             # .dsc、源码 tar、_source.changes、各架构 .buildinfo
+├── README.md  LICENSE  VERSION  SHA256SUMS
 ```
 
 包依赖 `sparkapp-core` 和虚拟包 `spark-plugin-abi-<N>`；旧版 core 没有插件
@@ -131,8 +150,11 @@ cp build/spark-manage-news.so build/spark-manage-forum.so \
   发布 **3 个** tar 并发布为 `v<version>`：
   - `spark-client-plugins_<version>_linux-amd64.tar.gz`：amd64 `.so`
   - `spark-client-plugins_<version>_linux-arm64.tar.gz`：arm64 `.so`
-  - `spark-client-plugins_<version>_all.tar.gz`：所有发布文件（两个架构的
-    `.deb`、`.changes`、`.buildinfo`、源码包、`.so`、文档和 `SHA256SUMS`）
+  - `spark-client-plugins_<version>_all.tar.gz`：所有发布文件，按扩展分组：
+    `extensions/<id>/` 和 `plugins/<id>/` 下是各架构 `.deb`，`source/` 是
+    源码包与 `.buildinfo`，`modules/<arch>/` 是 `.so`，另有文档和
+    `SHA256SUMS`。`rpp-release-tool` 默认向下扫描 3 级，可直接指向解压目录
+    发布到 apt 源（单个 `spark-client-plugins` 源码包 + 全部二进制包）。
 
   插件不等待 tag；非 `main` 分支只检查，不发布。
 

@@ -24,7 +24,7 @@ fi
 if [ "$current" != "$version" ]; then
   tmp="$(mktemp)"
   cat >"$tmp" <<CHANGELOG
-${source_name} (${version}) unstable; urgency=medium
+${source_name} (${version}) trixie; urgency=medium
 
   * Release ${version}.
 
