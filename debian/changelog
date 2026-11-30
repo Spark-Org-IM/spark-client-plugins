@@ -1,3 +1,14 @@
+spark-client-plugins (0.2.1) trixie; urgency=medium
+
+  * Organize the all-in-one release archive by extension: each
+    extensions/<id>/ or plugins/<id>/ directory holds the .deb packages for
+    every architecture, with the source package in source/ and the raw
+    modules in modules/<arch>/.
+  * Use the trixie codename instead of unstable, matching the repository
+    distribution and Debian Developer's Reference 5.5.
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Mon, 30 Nov 2026 20:40:00 +0000
+
 spark-client-plugins (0.2.0) unstable; urgency=medium
 
   * Release 0.2.0.

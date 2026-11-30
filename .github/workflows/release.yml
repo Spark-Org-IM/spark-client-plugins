@@ -186,16 +186,35 @@ jobs:
           test -n "$version"
           folder="spark-client-plugins-${version}"
 
-          # 1. Everything that belongs to the release.
-          mkdir -p "dist/${folder}/linux-amd64" \
-                   "dist/${folder}/linux-arm64" \
-                   "dist/${folder}/source"
-          cp bundle/linux-amd64/* "dist/${folder}/linux-amd64/"
-          cp bundle/linux-arm64/* "dist/${folder}/linux-arm64/"
-          cp source/* "dist/${folder}/source/"
-          cp README.md LICENSE VERSION "dist/${folder}/"
+          # 1. Everything that belongs to the release, grouped by extension:
+          #    extensions/<id>/ and plugins/<id>/ hold the .deb for every
+          #    architecture, so installing one extension only needs its own
+          #    directory.  rpp-release-tool scans these subdirectories (default
+          #    depth 3) and publishes the single spark-client-plugins source.
+          root="dist/${folder}"
+          mkdir -p "$root/source" "$root/modules/amd64" "$root/modules/arm64"
+          cp source/* "$root/source/"
+          for arch in amd64 arm64; do
+            for deb in bundle/linux-${arch}/*.deb; do
+              name=$(basename "$deb")
+              pkg=${name%%_*}
+              case "$pkg" in
+                sparkapp-extension-*) group=extensions; id=${pkg#sparkapp-extension-} ;;
+                sparkapp-plugin-*)    group=plugins;    id=${pkg#sparkapp-plugin-} ;;
+                *) echo "unexpected package: $pkg" >&2; exit 1 ;;
+              esac
+              mkdir -p "$root/$group/$id"
+              cp "$deb" "$root/$group/$id/"
+            done
+            # Build records stay with the source package; the per-architecture
+            # .changes are derived from these files and are not needed to
+            # import the upload.
+            cp bundle/linux-${arch}/*.buildinfo "$root/source/"
+            cp bundle/linux-${arch}/*.so "$root/modules/$arch/"
+          done
+          cp README.md LICENSE VERSION "$root/"
           (
-            cd "dist/${folder}"
+            cd "$root"
             find . -type f ! -name SHA256SUMS -printf '%P\n' | sort \
               | xargs -r sha256sum > SHA256SUMS
           )
