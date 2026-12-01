@@ -86,7 +86,7 @@ Description: home page for Spark ORG clients
 # The notices board: site-wide announcements, public and read-only.
 Package: sparkapp-extension-notices
 Architecture: any
-Depends: sparkapp-core (>= 0.6.4), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Depends: sparkapp-core (>= 0.6.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
 Description: notices page for Spark ORG clients
  Adds the announcements page reading /api/v2/notices.json: title, body,
  severity badge and link of every active notice. Dismissing a notice is
