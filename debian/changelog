@@ -1,3 +1,16 @@
+spark-client-plugins (0.2.2) trixie; urgency=medium
+
+  * New notices extension (sparkapp-extension-notices): the site announces
+    maintenance and news globally through /api/v2/notices.json, so the
+    clients now get a matching page with severity badges and links.
+  * New member directory extension (sparkapp-extension-members): member
+    search and profiles from /api/v2/{lang}/user-search.json and
+    /api/v2/{lang}/user/<name>.json, including the PGP public key import.
+    It needs the new site API and a signed-in Spark ORG account, so its
+    packages depend on sparkapp-core >= 0.6.4.
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Tue, 01 Dec 2026 16:10:00 +0800
+
 spark-client-plugins (0.2.1) trixie; urgency=medium
 
   * Organize the all-in-one release archive by extension: each

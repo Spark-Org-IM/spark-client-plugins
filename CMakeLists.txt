@@ -130,6 +130,14 @@ spark_add_extension(spark-extension-home sparkapp-extension-home
   plugins/home/view.cpp
   plugins/news/view.cpp)
 
+spark_add_extension(spark-extension-notices sparkapp-extension-notices
+  plugins/notices/plugin.cpp
+  plugins/notices/view.cpp)
+
+spark_add_extension(spark-extension-members sparkapp-extension-members
+  plugins/members/plugin.cpp
+  plugins/members/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -244,4 +252,36 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-home-tests
            COMMAND spark-extension-home-tests)
+
+  add_executable(spark-extension-notices-tests
+    plugins/notices/tests/test_notices.cpp
+    plugins/notices/view.cpp
+  )
+  target_include_directories(spark-extension-notices-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-notices-tests PRIVATE
+    spark_plugin_json)
+  target_compile_definitions(spark-extension-notices-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-notices-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-notices-tests
+           COMMAND spark-extension-notices-tests)
+
+  add_executable(spark-extension-members-tests
+    plugins/members/tests/test_members.cpp
+    plugins/members/view.cpp
+  )
+  target_include_directories(spark-extension-members-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-members-tests PRIVATE
+    spark_plugin_json)
+  target_compile_definitions(spark-extension-members-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-members-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-members-tests
+           COMMAND spark-extension-members-tests)
 endif()
