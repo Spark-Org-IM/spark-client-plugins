@@ -111,3 +111,79 @@ jobs:
 
       - name: ccache statistics
         run: ccache --show-stats
+
+  # Release builds the .deb on main; this job does the same on feature branches
+  # without publishing anything, so a broken debian/ directory is caught before
+  # the merge instead of after it.
+  packages:
+    name: packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Resolve plugin SDK revision
+        id: sdk
+        env:
+          # Same repository variable the build job uses, so a branch can be
+          # tested against an unmerged SDK change.
+          SDK_REF: ${{ vars.SPARK_CLIENT_REF || 'main' }}
+        run: |
+          sha=$(git ls-remote https://github.com/Spark-Org-IM/spark-client.git \
+                  "refs/heads/${SDK_REF}" | cut -f1)
+          if [ -z "$sha" ]; then
+            echo "cannot resolve spark-client ${SDK_REF}" >&2
+            exit 1
+          fi
+          echo "ref=${SDK_REF}" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached plugin SDK
+        id: sdk-cache
+        uses: actions/cache@v6
+        with:
+          path: .sdk/spark-client
+          key: spark-client-sdk-${{ steps.sdk.outputs.sha }}
+
+      - name: Fetch plugin SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        env:
+          SDK_REF: ${{ steps.sdk.outputs.ref }}
+        run: |
+          mkdir -p .sdk
+          git clone --depth 1 --branch "${SDK_REF}" \
+            https://github.com/Spark-Org-IM/spark-client.git \
+            .sdk/spark-client
+
+      - name: Install packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build dpkg-dev debhelper fakeroot
+
+      - name: Build Debian packages
+        env:
+          SPARK_PLUGIN_SDK_INCLUDE_DIR: ${{ github.workspace }}/.sdk/spark-client/src
+        run: dpkg-buildpackage -us -uc -b -d
+
+      - name: Check package contents
+        run: |
+          set -eu
+          ls -l ../sparkapp-*.deb
+          for inst in debian/*.install; do
+            pkg=$(basename "$inst" .install)
+            deb=$(ls ../"${pkg}"_*.deb)
+            files=$(dpkg-deb -c "$deb")
+            # The module named by the .install line must be inside the deb.
+            so=$(sed -e 's#^usr/lib/[^/]*/##' < "$inst" | head -n 1)
+            if ! printf '%s\n' "$files" | grep -q "${so}"; then
+              echo "${pkg}: ${so} is missing from ${deb}" >&2
+              exit 1
+            fi
+            # ${shlibs:Depends} must not be empty: the modules link libstdc++.
+            if ! dpkg-deb -f "$deb" Depends | grep -q 'libstdc++'; then
+              echo "${pkg}: dependencies are incomplete" >&2
+              exit 1
+            fi
+          done
