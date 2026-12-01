@@ -93,11 +93,13 @@ nlohmann::json ListView(const nlohmann::json& payload,
       const std::string id = IdOf(notice);
       if (id.empty()) continue;
       const std::string title = Text(notice, "title");
+      std::string subtitle = OneLine(Text(notice, "body"));
+      if (subtitle.empty()) subtitle = OneLine(Text(notice, "createdAt"));
       nlohmann::json item = {
           {"id", "notice:" + id},
           {"title", title.empty() ? Tr("（无标题）", "(untitled)", lang)
                                   : title},
-          {"subtitle", OneLine(Text(notice, "body"))},
+          {"subtitle", std::move(subtitle)},
       };
       const std::string level = LevelLabel(Text(notice, "level"), lang);
       if (!level.empty()) item["badge"] = level;
@@ -121,21 +123,42 @@ nlohmann::json DetailView(const nlohmann::json& payload, const std::string& id,
     return ErrorView(Tr("这条通知已经不存在了", "This notice no longer exists",
                        lang));
   }
+  nlohmann::json meta = nlohmann::json::array();
+  const std::string level = LevelLabel(Text(*notice, "level"), lang);
+  if (!level.empty()) {
+    meta.push_back({{"label", Tr("等级", "Level", lang)}, {"value", level}});
+  }
+  const std::string created = Text(*notice, "createdAt");
+  if (!created.empty()) {
+    meta.push_back({{"label", Tr("发布时间", "Posted", lang)},
+                    {"value", created}});
+  }
+  if (!notice->value("active", true)) {
+    meta.push_back({{"label", Tr("状态", "Status", lang)},
+                    {"value", Tr("已下线", "Inactive", lang)}});
+  }
+
+  nlohmann::json body = nlohmann::json::array();
+  const std::string text = plugin_common::Trim(Text(*notice, "body"));
+  if (!text.empty()) {
+    body.push_back({{"kind", "text"}, {"text", text}});
+  } else {
+    body.push_back({{"kind", "text"},
+                    {"text", Tr("这条通知没有正文。", "This notice has no body.",
+                                lang)}});
+  }
+
   const std::string title = Text(*notice, "title");
-  std::string text = Text(*notice, "body");
-  const std::string link = Text(*notice, "link");
-  if (!link.empty()) {
-    if (!text.empty()) text += "\n\n";
-    text += link;
-  }
-  if (text.empty()) {
-    text = Tr("这条通知没有正文。", "This notice has no body.", lang);
-  }
-  return {
-      {"type", "text"},
+  nlohmann::json view = {
+      {"type", "detail"},
+      {"item", "notice:" + id},
       {"title", title.empty() ? Tr("通知", "Notice", lang) : title},
-      {"text", text},
+      {"meta", std::move(meta)},
+      {"body", std::move(body)},
   };
+  const std::string link = Text(*notice, "link");
+  if (!link.empty()) view["url"] = link;
+  return view;
 }
 
 }  // namespace spark::notices_ext

@@ -43,12 +43,44 @@ int main() {
 
   const nlohmann::json detail =
       spark::notices_ext::DetailView(kPayload, "1", "zh-cn");
-  if (detail.value("type", "") != "text") return Fail("detail type");
+  if (detail.value("type", "") != "detail") return Fail("detail type");
   if (detail.value("title", "") != "维护公告") return Fail("detail title");
-  const std::string text = detail.value("text", "");
+  if (detail.value("url", "") != "https://status.example.org/") {
+    return Fail("detail url");
+  }
+  std::string text;
+  for (const auto& block : detail.at("body")) {
+    if (block.value("kind", "") == "text") {
+      text += block.value("text", "");
+    }
+  }
   if (text.find("22:00") == std::string::npos) return Fail("detail body");
-  if (text.find("https://status.example.org/") == std::string::npos) {
-    return Fail("detail link");
+  bool level = false;
+  for (const auto& entry : detail.at("meta")) {
+    if (entry.value("label", "") == "等级" &&
+        entry.value("value", "") == "警告") {
+      level = true;
+    }
+  }
+  if (!level) return Fail("detail level meta");
+
+  // A notice without a body still renders one explanatory block.
+  const nlohmann::json empty = nlohmann::json::parse(
+      R"({"notices":[{"id":3,"title":"空","body":"","level":"info"}]})");
+  const nlohmann::json empty_detail =
+      spark::notices_ext::DetailView(empty, "3", "zh-cn");
+  if (empty_detail.at("body").size() != 1) return Fail("empty body block");
+  if (empty_detail.at("body").at(0).value("text", "").find("没有正文") ==
+      std::string::npos) {
+    return Fail("empty body text");
+  }
+  // The list falls back to the posting time when the body is empty.
+  const nlohmann::json dated = nlohmann::json::parse(
+      R"({"notices":[{"id":4,"title":"时间","body":"",
+                      "createdAt":"2026-12-01 13:40:45"}]})");
+  if (spark::notices_ext::ListView(dated, "zh-cn")
+          .at("items").at(0).value("subtitle", "") != "2026-12-01 13:40:45") {
+    return Fail("subtitle date fallback");
   }
 
   if (spark::notices_ext::DetailView(kPayload, "9", "zh-cn")
