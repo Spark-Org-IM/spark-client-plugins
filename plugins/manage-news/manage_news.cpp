@@ -16,6 +16,8 @@ namespace {
 
 using nlohmann::json;
 
+namespace plugin_common = spark::plugin_common;
+
 // The server slug rule: lowercase letters and digits separated by single
 // hyphens. Delete builds the request path from the slug, so validate it here
 // as well.
@@ -49,8 +51,8 @@ std::string SafeLanguage(std::string value) {
 
 class NewsAdminPlugin : public spark::plugin::Plugin {
  public:
-  explicit NewsAdminPlugin(const spark_host_api* host)
-      : spark::plugin::Plugin(host) {
+  explicit NewsAdminPlugin(const spark_host_api* api)
+      : spark::plugin::Plugin(api) {
     const json settings = json::parse(host().Settings(), nullptr, false);
     if (settings.is_object()) {
       lang_ = SafeLanguage(settings.value("language", std::string{}));
