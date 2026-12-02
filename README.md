@@ -10,7 +10,7 @@
 
 | 目录 | id | 作用 | 所需权限 |
 | --- | --- | --- | --- |
-| `plugins/manage-news` | `manage-news` | 保存/删除新闻，主页置顶增删 | 令牌 scope `news.edit` |
+| `plugins/manage-news` | `manage-news` | 保存/删除/批量新闻，主页置顶增删与重排 | 令牌 scope `news.edit` |
 | `plugins/manage-forum` | `manage-forum` | 发布主题、回复、修改（置顶/锁定/隐藏）、删除主题 | 论坛账号自身的权限 |
 
 `manage-forum` 不声明主站令牌 scope：它使用的是论坛账号，最终权限由论坛

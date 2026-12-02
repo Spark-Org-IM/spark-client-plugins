@@ -63,7 +63,8 @@ target_include_directories(spark_plugin_json INTERFACE
 function(spark_add_plugin target source)
   add_library(${target} MODULE "${source}")
   target_include_directories(${target} PRIVATE
-    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}")
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
   target_link_libraries(${target} PRIVATE spark_plugin_json)
   target_compile_options(${target} PRIVATE ${SPARK_PLUGINS_WARNING_FLAGS})
   # Hyphenated names match the host binaries (spark-client / spark-tui /
