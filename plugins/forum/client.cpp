@@ -76,6 +76,46 @@ std::string OriginFromUrl(const std::string& base_url) {
   return origin;
 }
 
+Result<ForumNoticePage> FetchNoticeCenter(const plugin::Host& host, int limit,
+                                          int offset) {
+  if (limit <= 0 || limit > 200) limit = 50;
+  if (offset < 0) offset = 0;
+  const std::string path = "/api/v2/notices.json?scope=center&limit=" +
+                           std::to_string(limit) +
+                           "&offset=" + std::to_string(offset);
+  const std::string raw = host.Request("api", "GET", path);
+  if (raw.empty()) {
+    return Result<ForumNoticePage>::Err(
+        {0, "no_api", "宿主没有提供主站请求代理"});
+  }
+
+  nlohmann::json payload = nlohmann::json::parse(raw, nullptr, false);
+  if (payload.is_discarded()) {
+    return Result<ForumNoticePage>::Err(
+        {0, "invalid_json", "主站返回了无法解析的 JSON"});
+  }
+  if (payload.is_object() && payload.contains("error") &&
+      payload.at("error").is_object()) {
+    return Result<ForumNoticePage>::Err(ErrorFromPayload(payload));
+  }
+  if (payload.is_object() && payload.contains("errors")) {
+    return Result<ForumNoticePage>::Err(ErrorFromFlarum(payload));
+  }
+  try {
+    return Result<ForumNoticePage>::Ok(ParseForumNotices(payload));
+  } catch (const std::exception& e) {
+    return Result<ForumNoticePage>::Err({0, "parse_error", e.what()});
+  }
+}
+
+bool MainSiteSignedIn(const plugin::Host& host) {
+  const std::string raw = host.Request("api", "GET", "/api/v2/me.json");
+  if (raw.empty()) return false;
+  const nlohmann::json payload = nlohmann::json::parse(raw, nullptr, false);
+  if (payload.is_discarded() || !payload.is_object()) return false;
+  return !payload.contains("error") && !payload.contains("errors");
+}
+
 Result<nlohmann::json> ForumClient::Send(const std::string& method,
                                          const std::string& target,
                                          const Query& query,

@@ -27,6 +27,10 @@ constexpr int kDefaultWidth = 80;
 constexpr int kMinWidth = 40;
 constexpr int kMaxWidth = 200;
 constexpr int kPageSize = 20;
+constexpr int kAlertPageSize = 20;
+// Item ids on the alerts page are namespaced so they cannot be mistaken for
+// a Flarum discussion id.
+constexpr char kAlertPrefix[] = "alert:";
 
 nlohmann::json ErrorView(const std::string& message) {
   return {{"type", "error"}, {"message", message}};
@@ -141,6 +145,103 @@ nlohmann::json CreateForm(const std::string& lang) {
             {"required", true}},
        })},
   };
+}
+
+std::string LevelLabel(const std::string& level, const std::string& lang) {
+  if (level == "success") return Tr("成功", "Success", lang);
+  if (level == "warn") return Tr("警告", "Warning", lang);
+  if (level == "danger") return Tr("严重", "Critical", lang);
+  if (level == "info") return Tr("信息", "Info", lang);
+  return level;
+}
+
+// Collapses the multi-line notice body into one list subtitle. The bridge puts
+// "discussion / reporter / reason / excerpt / link" on separate lines.
+std::string NoticeExcerpt(const std::string& body) {
+  std::string out;
+  for (const std::string& line : SplitLines(body)) {
+    const std::string part = Trim(line);
+    if (part.empty()) continue;
+    if (!out.empty()) out += " · ";
+    out += part;
+  }
+  return out;
+}
+
+nlohmann::json AlertItem(const ForumNotice& notice, const std::string& lang) {
+  const std::string date = FormatForumDate(notice.createdAt);
+  std::string subtitle = NoticeExcerpt(notice.body);
+  if (!date.empty()) {
+    if (!subtitle.empty()) subtitle = date + " · " + subtitle;
+    else subtitle = date;
+  }
+  nlohmann::json item = {
+      {"id", std::string(kAlertPrefix) + notice.id},
+      {"title", notice.title.empty()
+                    ? Tr("论坛通知", "Forum alert", lang)
+                    : notice.title},
+      {"subtitle", subtitle},
+  };
+  if (!notice.read) item["badge"] = Tr("未读", "unread", lang);
+  if (!notice.link.empty()) item["url"] = notice.link;
+  return item;
+}
+
+// The centre also carries ordinary site announcements; this page is only about
+// rows imported by the Flarum bridge.
+bool HasForumFlags(const ForumNoticePage& page) {
+  for (const auto& notice : page.items) {
+    if (notice.event == "forum.flag") return true;
+  }
+  return false;
+}
+
+nlohmann::json AlertListView(const ForumNoticePage& page,
+                             const std::string& lang) {
+  nlohmann::json items = nlohmann::json::array();
+  for (const auto& notice : page.items) {
+    if (notice.event != "forum.flag") continue;
+    items.push_back(AlertItem(notice, lang));
+  }
+  const int step = page.limit > 0 ? page.limit : kAlertPageSize;
+  return {
+      {"type", "list"},
+      {"title", Tr("论坛通知", "Forum alerts", lang)},
+      {"items", items},
+      {"next", page.hasMore ? std::to_string(page.offset + step)
+                            : std::string{}},
+  };
+}
+
+nlohmann::json AlertDetailView(const ForumNotice& notice,
+                               const std::string& lang) {
+  nlohmann::json meta = nlohmann::json::array();
+  meta.push_back(
+      {{"label", Tr("等级", "Level", lang)},
+       {"value", LevelLabel(notice.level, lang)}});
+  const std::string date = FormatForumDate(notice.createdAt);
+  if (!date.empty()) {
+    meta.push_back(
+        {{"label", Tr("时间", "Time", lang)}, {"value", date}});
+  }
+  meta.push_back({{"label", Tr("状态", "Status", lang)},
+                  {"value", notice.read ? Tr("已读", "read", lang)
+                                        : Tr("未读", "unread", lang)}});
+
+  std::string body = Trim(notice.body);
+  if (body.empty()) body = Tr("(无内容)", "(no content)", lang);
+  const nlohmann::json text_block = {{"kind", "text"}, {"text", body}};
+  nlohmann::json view = {
+      {"type", "detail"},
+      {"item", std::string(kAlertPrefix) + notice.id},
+      {"title", notice.title.empty()
+                    ? Tr("论坛通知", "Forum alert", lang)
+                    : notice.title},
+      {"meta", meta},
+      {"body", nlohmann::json::array({text_block})},
+  };
+  if (!notice.link.empty()) view["url"] = notice.link;
+  return view;
 }
 
 nlohmann::json ListView(const ForumPage& page, const std::string& lang,
@@ -262,7 +363,10 @@ class ForumExtension : public plugin::Plugin {
            R"("icon":"forum","order":20},)"
            R"({"id":"messages",)"
            R"("title":{"zh-cn":"私信","en-us":"Messages"},)"
-           R"("icon":"mail","order":21}])";
+           R"("icon":"mail","order":21},)"
+           R"({"id":"alerts",)"
+           R"("title":{"zh-cn":"论坛通知","en-us":"Forum alerts"},)"
+           R"("icon":"notifications","order":22}])";
   }
 
   // The page is also offered as a top bar shortcut, so either frontend can
@@ -297,17 +401,23 @@ class ForumExtension : public plugin::Plugin {
 
     const std::string item = query.value("item", std::string{});
     if (!item.empty()) {
+      if (item.rfind(kAlertPrefix, 0) == 0) {
+        return AlertDetail(item.substr(sizeof(kAlertPrefix) - 1));
+      }
       // A discussion was opened; render the thread with its replies.
       auto thread = client_.Discussion(item);
       if (!thread.ok) return ErrorView(Describe(thread.error)).dump();
       return DetailView(thread.value, lang_, Width(query), CanPost()).dump();
     }
 
+    const std::string page_id =
+        query.value("page", std::string{"forum"});
+    if (page_id == "alerts") return Alerts(query);
+
     // fof/byobu private discussions are the same resource as public topics,
     // but only recipients may list them. Without a forum session the request
     // would silently behave like the public list, so say what is missing.
-    const bool messages =
-        query.value("page", std::string{"forum"}) == "messages";
+    const bool messages = page_id == "messages";
     if (messages && !Authenticated()) {
       return ErrorView(Tr("请先在「我的」页登录论坛，再查看私信",
                           "Sign in to the forum from the My page to read "
@@ -353,6 +463,73 @@ class ForumExtension : public plugin::Plugin {
   }
 
  private:
+  // Alert pages read the main site's notification centre through the host's
+  // "api" service. Only rows imported by the Flarum bridge are shown here;
+  // ordinary site announcements stay in the home extension's notices page.
+  std::string Alerts(const nlohmann::json& query) const {
+    int offset = 0;
+    const std::string next = query.value("next", std::string{});
+    if (!next.empty()) {
+      try {
+        offset = std::stoi(next);
+      } catch (const std::exception&) {
+        offset = 0;
+      }
+    }
+    auto page = FetchNoticeCenter(host(), kAlertPageSize, offset);
+    if (!page.ok) return AlertError(page.error).dump();
+
+    // An anonymous visitor gets the main site's public broadcasts only, so the
+    // bridge rows are invisible and the list would look like "no alerts".
+    // Ask /me.json before falling through to an empty page. Signed-in users
+    // still walk a few pages because ordinary announcements may fill them.
+    if (!HasForumFlags(page.value)) {
+      if (!MainSiteSignedIn(host())) {
+        return ErrorView(
+                   Tr("论坛通知需要登录 Spark ORG 主站账号",
+                      "Forum alerts need a signed-in Spark ORG account", lang_))
+            .dump();
+      }
+      for (int i = 0; i < 3 && page.value.hasMore; ++i) {
+        const int step =
+            page.value.limit > 0 ? page.value.limit : kAlertPageSize;
+        offset = page.value.offset + step;
+        auto next_page = FetchNoticeCenter(host(), kAlertPageSize, offset);
+        if (!next_page.ok) return AlertError(next_page.error).dump();
+        page = std::move(next_page);
+        if (HasForumFlags(page.value)) break;
+      }
+    }
+    return AlertListView(page.value, lang_).dump();
+  }
+
+  std::string AlertDetail(const std::string& id) const {
+    if (id.empty()) {
+      return ErrorView(Tr("缺少通知编号", "no alert id", lang_)).dump();
+    }
+    // The centre has no per-id endpoint; one request covers the newest 200
+    // rows, which is more than the list itself pages through here.
+    auto page = FetchNoticeCenter(host(), 200, 0);
+    if (!page.ok) return AlertError(page.error).dump();
+    for (const auto& notice : page.value.items) {
+      if (notice.id == id && notice.event == "forum.flag") {
+        return AlertDetailView(notice, lang_).dump();
+      }
+    }
+    return ErrorView(Tr("通知不存在或已过期",
+                        "This alert no longer exists", lang_))
+        .dump();
+  }
+
+  nlohmann::json AlertError(const ForumError& error) const {
+    if (error.code == "unauthenticated") {
+      return ErrorView(
+          Tr("论坛通知需要登录 Spark ORG 主站账号",
+             "Forum alerts need a signed-in Spark ORG account", lang_));
+    }
+    return ErrorView(Describe(error));
+  }
+
   // Topics per page. Read from the host-owned settings once; the frontend
   // renders the schema from SettingsSchemaJson().
   int PageSize() const {

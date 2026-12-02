@@ -75,6 +75,29 @@ struct ForumPage {
   bool hasMore = false;
 };
 
+// One row of the main site's notification centre (/api/v2/notices.json with
+// scope=center). The Flarum bridge imports reports as event=forum.flag with a
+// link back to the discussion; the extension reads that instead of decoding
+// Flarum's per-notification-type `content` payload.
+struct ForumNotice {
+  std::string id;
+  std::string title;
+  std::string body;
+  std::string level;
+  std::string event;
+  std::string link;
+  std::string createdAt;
+  bool read = false;
+};
+
+struct ForumNoticePage {
+  std::vector<ForumNotice> items;
+  int unread = 0;
+  bool hasMore = false;
+  int limit = 0;
+  int offset = 0;
+};
+
 struct ForumAuth {
   std::string token;
   std::string userId;
@@ -88,6 +111,7 @@ ForumThread ParseForumThread(const nlohmann::json& json);
 ForumUser ParseForumUser(const nlohmann::json& json);
 ForumAuth ParseForumAuth(const nlohmann::json& json);
 ForumTag ParseForumTag(const nlohmann::json& json);
+ForumNoticePage ParseForumNotices(const nlohmann::json& json);
 
 // Compact author label: displayName, then username.
 std::string ForumDisplayName(const ForumUser& user);

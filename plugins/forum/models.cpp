@@ -313,6 +313,33 @@ ForumAuth ParseForumAuth(const nlohmann::json& json) {
 
 ForumTag ParseForumTag(const nlohmann::json& json) { return ParseTag(json); }
 
+ForumNoticePage ParseForumNotices(const nlohmann::json& json) {
+  ForumNoticePage page;
+  if (!json.is_object()) return page;
+  page.unread = JsonInt(json, "unread");
+  page.hasMore = JsonBool(json, "hasMore", false);
+  page.limit = JsonInt(json, "limit");
+  page.offset = JsonInt(json, "offset");
+
+  if (!json.contains("notices") || !json.at("notices").is_array()) {
+    return page;
+  }
+  for (const auto& entry : json.at("notices")) {
+    if (!entry.is_object()) continue;
+    ForumNotice notice;
+    if (entry.contains("id")) notice.id = JsonId(entry.at("id"));
+    notice.title = JsonString(entry, "title");
+    notice.body = JsonString(entry, "body");
+    notice.level = JsonString(entry, "level");
+    notice.event = JsonString(entry, "event");
+    notice.link = JsonString(entry, "link");
+    notice.createdAt = JsonString(entry, "createdAt");
+    notice.read = JsonBool(entry, "read", false);
+    page.items.push_back(notice);
+  }
+  return page;
+}
+
 std::string ForumDisplayName(const ForumUser& user) {
   if (!user.displayName.empty()) return user.displayName;
   if (!user.username.empty()) return user.username;

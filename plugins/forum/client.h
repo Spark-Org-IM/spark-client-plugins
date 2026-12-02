@@ -44,6 +44,20 @@ struct Result {
 // the URL cannot be parsed.
 std::string OriginFromUrl(const std::string& baseUrl);
 
+// Reads the main site's notification centre through the host's "api" service
+// (not the forum). The forum bridge turns reports into event=forum.flag rows,
+// so this is the supported way to list them without reconstructing Flarum's
+// per-type notification `content`.
+Result<ForumNoticePage> FetchNoticeCenter(const plugin::Host& host, int limit,
+                                          int offset);
+
+// True when the main site answers /me.json, i.e. the client holds a session or
+// personal token. The forum module declares the forum as its host server, so
+// the module-level auth status cannot speak for the main site; this probe can.
+// The notification centre is anonymous-friendly (it returns public broadcasts
+// instead of 401), so an empty forum-alert list would otherwise be ambiguous.
+bool MainSiteSignedIn(const plugin::Host& host);
+
 // Read-only Flarum client plus the username/password token exchange.
 //
 // Every request goes through `Host::Request("forum", ...)`, so the user's

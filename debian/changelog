@@ -1,3 +1,15 @@
+spark-client-plugins (0.2.4) trixie; urgency=medium
+
+  * forum 扩展增加“论坛通知”页：读取主站通知中心
+    （GET /api/v2/notices.json?scope=center），只显示 Flarum 桥接导入的
+    event=forum.flag 举报通知，列表带未读徽标/时间/正文摘要，详情提供
+    被举报讨论的“打开链接”入口。数据走宿主 “api” 服务，需要主站账号；
+    不解析 Flarum 个人通知的 content，也不做举报处理动作。
+  * docs/forum-gaps.md 区分“主站桥接举报通知”和“Flarum 个人通知”：后者
+    仍按 contentType 逐类型渲染，暂未接入。
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Thu, 03 Dec 2026 10:00:00 +0800
+
 spark-client-plugins (0.2.3) trixie; urgency=medium
 
   * forum 扩展增加“私信”页：读取 FoF Byōbu 的私密讨论
