@@ -28,9 +28,15 @@ const nlohmann::json kPage = nlohmann::json::parse(R"({
 
 int main() {
   const nlohmann::json list =
-      spark::platform_ext::ListView(kPage, "zh-cn");
+      spark::platform_ext::ListView(kPage, "zh-cn", "");
   if (list.value("type", "") != "list") return Fail("list type");
   if (list.value("title", "") != "平台") return Fail("list title");
+  if (!list.contains("input")) return Fail("input node");
+  if (list.at("input").value("key", "") != "q") return Fail("input key");
+  if (!list.at("input").at("label").is_object()) return Fail("input label");
+  if (list.at("input").value("value", "unset") != "") {
+    return Fail("empty query value");
+  }
   if (!list.contains("items") || list.at("items").size() != 2) {
     return Fail("list items");
   }
@@ -41,10 +47,28 @@ int main() {
   if (first.value("url", "") != "https://im.example") return Fail("item url");
   if (list.contains("next")) return Fail("last page has a cursor");
 
+  // A search term is echoed back so the frontend keeps the typed text.
+  const nlohmann::json searched =
+      spark::platform_ext::ListView(kPage, "zh-cn", "git");
+  if (searched.at("input").value("value", "") != "git") {
+    return Fail("search value");
+  }
+
+  // No match is still a list with the input, not an error page.
+  nlohmann::json empty_page = kPage;
+  empty_page["items"] = nlohmann::json::array();
+  const nlohmann::json empty =
+      spark::platform_ext::ListView(empty_page, "en-us", "zzz");
+  if (empty.value("type", "") != "list") return Fail("empty list type");
+  if (!empty.at("items").empty()) return Fail("empty list items");
+  if (empty.at("input").value("value", "") != "zzz") {
+    return Fail("empty search value");
+  }
+
   nlohmann::json more = kPage;
   more["hasMore"] = true;
   const nlohmann::json next =
-      spark::platform_ext::ListView(more, "en-us");
+      spark::platform_ext::ListView(more, "en-us", "");
   if (next.value("next", "") != "20") return Fail("next cursor");
   if (next.value("title", "") != "Platforms") return Fail("english title");
 

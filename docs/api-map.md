@@ -18,7 +18,7 @@
 | `GET /api/v2/notices.json` | 当前访客可见的站内公告 | `home` 的“通知”页 |
 | `GET /api/v2/{lang}/contact.json` | 联系人索引 | `contact` 列表 |
 | `GET /api/v2/{lang}/contact/{slug}.json` | 联系人详情（电话/邮箱/主页/社交/PGP 公钥） | `contact` 详情 |
-| `GET /api/v2/{lang}/platform.json` | 平台索引（`slug` / `name` / `desc` / `url` / `pageUrl`） | `platform` 列表 |
+| `GET /api/v2/{lang}/platform.json` | 平台索引（`slug` / `name` / `desc` / `url` / `pageUrl`，`limit` / `offset` / `q`） | `platform` 列表与搜索 |
 | `GET /api/v2/{lang}/platform/{slug}.json` | 平台详情 | `platform` 详情 |
 | `GET /api/v2/{lang}/search.json` | 跨类别搜索（`kinds` = news/contact/platform） | `search` 页 |
 | `GET /api/v2/{lang}/user-search.json` | 成员搜索（**需登录**，按可见性过滤，不含账号邮箱） | `contact` 的“成员”页 |
