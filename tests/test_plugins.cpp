@@ -153,6 +153,31 @@ int main(int argc, char** argv) {
     }
   }
 
+  // manage-forum also contributes the report queue page. Invalid page
+  // parameters must be reported instead of reaching the forum.
+  {
+    Module module;
+    if (!Load(argv[2], module)) return Fail("cannot reload manage-forum");
+    if (module.api->pages_json == nullptr ||
+        module.api->view_json == nullptr) {
+      return Fail("manage-forum does not expose pages");
+    }
+    const json pages =
+        TakeJson(module.api, module.api->pages_json(module.instance));
+    if (!pages.is_array() || pages.size() != 1) {
+      return Fail("manage-forum must declare exactly one page");
+    }
+    if (pages.front().value("id", std::string{}) != "reports") {
+      return Fail("manage-forum page id is not reports");
+    }
+    const json invalid = TakeJson(
+        module.api, module.api->view_json(module.instance, "{"));
+    if (!invalid.is_object() ||
+        invalid.value("type", std::string{}) != "error") {
+      return Fail("invalid page parameters must return an error view");
+    }
+  }
+
   std::printf("plugin tests passed\n");
   return 0;
 }

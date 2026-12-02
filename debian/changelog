@@ -9,6 +9,10 @@ spark-client-plugins (0.2.2) trixie; urgency=medium
     import_pgp。成员和联系人都是人，共用同一个包和同一把账号令牌。
   * 两个新页面都只做 JSON → 视图文档的转换，各自带单元测试；搜索需要登录，
     未登录时返回提示而不是空列表。
+  * manage-forum 增加“举报队列”页：GET /api/flags 列出当前账号可见的
+    举报，详情读取被举报帖子和举报理由；处理时要求再次输入帖子编号，再删除
+    该帖的举报标记（DELETE /api/posts/{id}/flags），并用一次 GET 确认举报
+    已消失。页面依赖 ABI 2，包依赖改为 spark-plugin-abi-2。
 
  -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 10:20:00 +0800
 

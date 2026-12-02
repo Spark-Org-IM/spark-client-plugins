@@ -8,11 +8,15 @@
 
 #include <nlohmann/json.hpp>
 
+#include "common/text.h"
+#include "manage-forum/moderation.h"
 #include "plugin/sdk.h"
 
 namespace {
 
 using nlohmann::json;
+
+namespace plugin_common = spark::plugin_common;
 
 std::string Trim(const std::string& text) {
   std::size_t begin = 0;
@@ -59,8 +63,14 @@ std::vector<std::string> SplitTags(const std::string& text) {
 
 class ForumManagePlugin : public spark::plugin::Plugin {
  public:
-  explicit ForumManagePlugin(const spark_host_api* host)
-      : spark::plugin::Plugin(host) {}
+  explicit ForumManagePlugin(const spark_host_api* api)
+      : spark::plugin::Plugin(api) {
+    const json settings = json::parse(host().Settings(), nullptr, false);
+    if (settings.is_object()) {
+      lang_ = settings.value("language", std::string{});
+    }
+    if (lang_.empty() || lang_ == "system") lang_ = "zh-cn";
+  }
 
   std::string Id() const override { return "manage-forum"; }
   std::string Name() const override { return "论坛管理"; }
@@ -152,7 +162,79 @@ class ForumManagePlugin : public spark::plugin::Plugin {
     return Fail("未知动作: " + action);
   }
 
+  // The report queue is the page half of this module. It goes through the
+  // same forum proxy as the actions; the host keeps the token.
+  std::string PagesJson() const override {
+    return R"([{"id":"reports",)"
+           R"("title":{"zh-cn":"举报队列","en-us":"Reports"},)"
+           R"("icon":"forum","order":60}])";
+  }
+
+  std::string ServerJson() const override {
+    return R"({"kind":"host","service":"forum"})";
+  }
+
+  std::string ViewJson(const std::string& params) const override {
+    const json query = json::parse(params, nullptr, false);
+    if (query.is_discarded() || !query.is_object()) {
+      return ErrorView(plugin_common::Tr(
+                           "页面参数不是合法的 JSON", "Invalid page parameters",
+                           lang_))
+          .dump();
+    }
+
+    const std::string item = Field(query, "item");
+    if (!item.empty()) {
+      return spark::manage_forum::ReportDetailView(host(), lang_, item,
+                                                   Width(query))
+          .dump();
+    }
+    return spark::manage_forum::ReportsListView(host(), lang_,
+                                                Field(query, "next"))
+        .dump();
+  }
+
+  std::string SubmitJson(const std::string& form) const override {
+    const json document = json::parse(form, nullptr, false);
+    if (document.is_discarded() || !document.is_object()) {
+      return Fail(plugin_common::Tr("提交内容不是合法的 JSON",
+                                    "Invalid form payload", lang_));
+    }
+    const json values =
+        document.contains("values") && document.at("values").is_object()
+            ? document.at("values")
+            : json::object();
+    const std::string action = Field(document, "action");
+    if (action == "resolve-report") {
+      return spark::manage_forum::ResolveReport(
+                 host(), lang_, Field(document, "item"),
+                 Field(values, "confirm"))
+          .dump();
+    }
+    return Fail(plugin_common::Tr("未知的表单动作: ",
+                                  "unknown form action: ", lang_) +
+                action);
+  }
+
  private:
+  static json ErrorView(const std::string& message) {
+    return {{"type", "error"}, {"message", message}};
+  }
+
+  static std::string Field(const json& object, const char* key) {
+    if (!object.is_object() || !object.contains(key)) return {};
+    const json& value = object.at(key);
+    return value.is_string() ? value.get<std::string>() : std::string{};
+  }
+
+  static int Width(const json& query) {
+    if (query.contains("width")) {
+      const json& value = query.at("width");
+      if (value.is_number_integer()) return value.get<int>();
+    }
+    return 80;
+  }
+
   std::string CreateDiscussion(const json& values) const {
     const std::string title = Trim(values.value("title", std::string{}));
     const std::string content = values.value("content", std::string{});
@@ -250,6 +332,8 @@ class ForumManagePlugin : public spark::plugin::Plugin {
     }
     return Ok("完成");
   }
+
+  std::string lang_ = "zh-cn";
 };
 
 }  // namespace
