@@ -138,8 +138,11 @@ class NewsExtension : public plugin::Plugin {
       return DetailView(payload, lang_, query.value("width", 80)).dump();
     }
 
+    const std::string q =
+        plugin_common::Trim(query.value("q", std::string{}));
     std::string path = "/api/v2/" + UrlEncode(lang_) +
                        "/news.json?limit=" + std::to_string(PageSize());
+    if (!q.empty()) path += "&q=" + UrlEncode(q);
     const std::string next = query.value("next", std::string{});
     if (!next.empty()) path += "&offset=" + UrlEncode(next);
 
@@ -150,7 +153,7 @@ class NewsExtension : public plugin::Plugin {
                           "The server returned an unexpected document", lang_))
           .dump();
     }
-    return ListView(payload, lang_).dump();
+    return ListView(payload, lang_, q).dump();
   }
 
   std::string SubmitJson(const std::string& form) const override {

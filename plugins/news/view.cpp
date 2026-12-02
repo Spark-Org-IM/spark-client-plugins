@@ -53,7 +53,8 @@ nlohmann::json ErrorView(const std::string& message) {
   return {{"type", "error"}, {"message", message}};
 }
 
-nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
+nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
+                        const std::string& query) {
   nlohmann::json items = nlohmann::json::array();
   if (page.is_object() && page.contains("items") && page.at("items").is_array()) {
     for (const auto& entry : page.at("items")) {
@@ -77,6 +78,11 @@ nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
   nlohmann::json view = {
       {"type", "list"},
       {"title", Tr("新闻", "News", lang)},
+      {"input",
+       {{"key", "q"},
+        {"label",
+         {{"zh-cn", "搜索标题或内容"}, {"en-us", "Search title or text"}}},
+        {"value", query}}},
       {"items", std::move(items)},
   };
   if (page.is_object() && page.value("hasMore", false)) {

@@ -10,7 +10,10 @@ namespace spark::news_ext {
 // HTML in `desc` is flattened to plain text here so every frontend shows the
 // same body.
 nlohmann::json ErrorView(const std::string& message);
-nlohmann::json ListView(const nlohmann::json& page, const std::string& lang);
+// `query` is the current search text and is echoed back in the list's input
+// node, so the frontend can send the next value as params.q.
+nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
+                        const std::string& query);
 nlohmann::json DetailView(const nlohmann::json& item, const std::string& lang,
                           int width);
 

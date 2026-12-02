@@ -28,7 +28,7 @@
 | `plugins/forum` | `forum` | 论坛页面：主题列表、主题详情、回复、发新帖 | 论坛账号自身的权限 |
 | `plugins/platform` | `platform` | 平台页面：列表、详情、打开外链 | 无（复用主站 API） |
 | `plugins/contact` | `contact`、`members` | 联系页 + 成员页：名单、详情、成员搜索/资料、PGP 公钥导入 | 成员搜索需登录 Spark ORG 账号 |
-| `plugins/news` | `news` | 新闻页面：列表、详情、HTML 转纯文本 | 无（只读；编辑用 `manage-news`） |
+| `plugins/news` | `news` | 新闻页面：列表（关键词过滤）、详情、HTML 转纯文本 | 无（只读；编辑用 `manage-news`） |
 | `plugins/search` | `search` | 搜索页面：关键词输入、跨类别结果 | 无（复用主站 API） |
 | `plugins/home` | `home`、`notices` | 主页 + 通知页：站点名、置顶/最新新闻、站内公告 | 无（只读；置顶管理用 `manage-news`） |
 
