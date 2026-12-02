@@ -20,7 +20,7 @@
 | `GET /api/v2/{lang}/contact/{slug}.json` | 联系人详情（电话/邮箱/主页/社交/PGP 公钥） | `contact` 详情 |
 | `GET /api/v2/{lang}/platform.json` | 平台索引（`slug` / `name` / `desc` / `url` / `pageUrl`） | `platform` 列表 |
 | `GET /api/v2/{lang}/platform/{slug}.json` | 平台详情 | `platform` 详情 |
-| `GET /api/v2/{lang}/search.json` | 跨类别搜索（`kinds` = news/contact/platform） | `search` 页 |
+| `GET /api/v2/{lang}/search.json` | 跨类别搜索（`kinds` = news/contact/platform；可选 `snippet=true` 附命中上下文、`kind=` 限定一类） | `search` 页 |
 | `GET /api/v2/{lang}/user-search.json` | 成员搜索（**需登录**，按可见性过滤，不含账号邮箱） | `contact` 的“成员”页 |
 | `GET /api/v2/{lang}/user/{username}.json` | 他人只读资料（本人/公开/登录可见；隐藏与不存在都是 404） | `contact` 的成员详情 |
 
@@ -32,6 +32,11 @@
   `import_pgp`；扩展不跑 gpg、也看不到钥匙环。
 - 成员搜索未登录时接口返回 `unauthenticated`，页面给出“请先在我的页登录”，
   而不是伪装成空结果。
+- `search.json` 只搜公开内容（news/contact/platform）。成员搜索走
+  `user-search.json`（需登录），归 `contact` 的成员页；`search` 页不混入
+  登录态结果。
+- 搜索页固定带 `snippet=true`，把命中上下文作为列表副标题；搜索结果一律
+  按“新闻 → 联系 → 平台”的顺序展平，`next` 用服务端的 `offset` 继续翻页。
 
 ## 2. 账号接口 → 客户端自身（不做成扩展）
 

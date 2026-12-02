@@ -3,6 +3,10 @@
 // It is the first page with an input: the view carries an `input` node and the
 // frontend sends the typed value back as params.q. Results flatten the three
 // groups into one list; each item id is "kind:slug".
+//
+// Two optional server features are used: `snippet=true` adds a plain-text
+// excerpt around the match (shown as the row subtitle), and `kind=...` narrows
+// the search to one category (a plugin setting, default all three).
 
 #include "plugin/sdk.h"
 
@@ -76,6 +80,14 @@ std::string SlugOf(const std::string& item) {
   return colon == std::string::npos ? std::string{} : item.substr(colon + 1);
 }
 
+// The server's `kind` query parameter only accepts these values. Anything else
+// falls back to searching all three public categories.
+std::string SafeKind(const std::string& value) {
+  const std::string kind = plugin_common::ToLower(plugin_common::Trim(value));
+  if (kind == "news" || kind == "contact" || kind == "platform") return kind;
+  return {};
+}
+
 }  // namespace
 
 class SearchExtension : public plugin::Plugin {
@@ -118,7 +130,13 @@ class SearchExtension : public plugin::Plugin {
            R"("label":{"zh-cn":"每页结果数","en-us":"Results per page"},)"
            R"("help":{"zh-cn":"一页显示多少条结果（5–100）。",)"
            R"("en-us":"How many results one page shows (5-100)."},)"
-           R"("type":"number","default":"20"}]})";
+           R"("type":"number","default":"20"},)"
+           R"({"key":"kind",)"
+           R"("label":{"zh-cn":"搜索范围","en-us":"Search scope"},)"
+           R"("help":{"zh-cn":"all 同时搜新闻、联系与平台；也可只搜一类。",)"
+           R"("en-us":"all searches news, contacts and platforms; pick one to narrow it."},)"
+           R"("type":"choice","default":"all",)"
+           R"("choices":["all","news","contact","platform"]}]})";
   }
 
   std::string ServerJson() const override {
@@ -163,7 +181,10 @@ class SearchExtension : public plugin::Plugin {
 
     std::string path = "/api/v2/" + UrlEncode(lang_) +
                        "/search.json?q=" + UrlEncode(q) +
-                       "&limit=" + std::to_string(PageSize());
+                       "&limit=" + std::to_string(PageSize()) +
+                       "&snippet=true";
+    const std::string kind = ScopeKind();
+    if (!kind.empty()) path += "&kind=" + UrlEncode(kind);
     const std::string next = query.value("next", std::string{});
     if (!next.empty()) path += "&offset=" + UrlEncode(next);
 
@@ -228,8 +249,33 @@ class SearchExtension : public plugin::Plugin {
     return page_size_;
   }
 
+  // Empty means "all three categories" (the server default when `kind` is
+  // omitted). The values match the settings schema and the server's enum.
+  std::string ScopeKind() const {
+    if (!scope_loaded_) {
+      std::string kind = "all";
+      const nlohmann::json settings =
+          nlohmann::json::parse(host().PluginSettings(), nullptr, false);
+      if (settings.is_object()) {
+        const nlohmann::json& values =
+            settings.contains("values") && settings.at("values").is_object()
+                ? settings.at("values")
+                : settings;
+        if (values.contains("kind")) {
+          const nlohmann::json& raw = values.at("kind");
+          if (raw.is_string()) kind = raw.get<std::string>();
+        }
+      }
+      scope_ = SafeKind(kind);
+      scope_loaded_ = true;
+    }
+    return scope_;
+  }
+
   std::string lang_ = "zh-cn";
   mutable int page_size_ = 0;
+  mutable std::string scope_;
+  mutable bool scope_loaded_ = false;
 };
 
 }  // namespace spark::search_ext
