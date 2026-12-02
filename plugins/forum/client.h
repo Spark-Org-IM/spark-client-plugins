@@ -55,6 +55,11 @@ class ForumClient {
 
   // First page when `next` is empty; otherwise follows links.next.
   Result<ForumPage> Discussions(int limit = 20, const std::string& next = {});
+  // Private discussions created through fof/byobu. They live in the regular
+  // discussion list and are found with the `is:private` search gambit; the
+  // server scopes the result to the signed-in user.
+  Result<ForumPage> PrivateDiscussions(int limit = 20,
+                                       const std::string& next = {});
   Result<ForumThread> Discussion(const std::string& id);
   Result<ForumUser> User(const std::string& id);
   Result<std::vector<ForumTag>> Tags();
@@ -89,6 +94,11 @@ class ForumClient {
 
   Result<nlohmann::json> GetJson(const std::string& path,
                                  const Query& query = {});
+  // Shared discussion-list loader. `filters` is empty for the public list and
+  // carries the byobu gambit for private discussions; pagination cursors from
+  // links.next already include it, so filters only apply to the first page.
+  Result<ForumPage> DiscussionPage(int limit, const std::string& next,
+                                   const Query& filters);
   Result<nlohmann::json> PostJson(const std::string& path,
                                   const nlohmann::json& body);
   Result<nlohmann::json> PatchJson(const std::string& path,

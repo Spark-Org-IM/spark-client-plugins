@@ -148,8 +148,10 @@ Result<nlohmann::json> ForumClient::DeleteJson(const std::string& path) {
   return Send("DELETE", path, {}, nlohmann::json{});
 }
 
-Result<ForumPage> ForumClient::Discussions(int limit, const std::string& next) {
-  Query query;
+Result<ForumPage> ForumClient::DiscussionPage(int limit,
+                                              const std::string& next,
+                                              const Query& filters) {
+  Query query = filters;
   const std::string path = PathFor(next);
   if (next.empty()) {
     query.emplace_back("page[limit]", std::to_string(limit));
@@ -175,6 +177,17 @@ Result<ForumPage> ForumClient::Discussions(int limit, const std::string& next) {
   } catch (const std::exception& e) {
     return Result<ForumPage>::Err({0, "parse_error", e.what()});
   }
+}
+
+Result<ForumPage> ForumClient::Discussions(int limit, const std::string& next) {
+  return DiscussionPage(limit, next, {});
+}
+
+Result<ForumPage> ForumClient::PrivateDiscussions(int limit,
+                                                  const std::string& next) {
+  // The byobu UI appends `is:private` to the normal search filter, so this is
+  // the same endpoint with one extra filter instead of a separate API.
+  return DiscussionPage(limit, next, {{"filter[q]", "is:private"}});
 }
 
 Result<ForumThread> ForumClient::Discussion(const std::string& id) {

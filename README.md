@@ -25,7 +25,7 @@
 
 | 目录 | id | 作用 | 所需权限 |
 | --- | --- | --- | --- |
-| `plugins/forum` | `forum` | 论坛页面：主题列表、主题详情、回复、发新帖 | 论坛账号自身的权限 |
+| `plugins/forum` | `forum`、`messages` | 论坛页面：主题列表、主题详情、回复、发新帖；私信列表/详情/回复 | 论坛账号自身的权限 |
 | `plugins/platform` | `platform` | 平台页面：列表、详情、打开外链 | 无（复用主站 API） |
 | `plugins/contact` | `contact`、`members` | 联系页 + 成员页：名单、详情、成员搜索/资料、PGP 公钥导入 | 成员搜索需登录 Spark ORG 账号 |
 | `plugins/news` | `news` | 新闻页面：列表、详情、HTML 转纯文本 | 无（只读；编辑用 `manage-news`） |
@@ -39,6 +39,11 @@
 ABI 2（`pages_json` / `view_json` / `submit_json`），所以包依赖
 `spark-plugin-abi-2`；管理动作（置顶 / 锁定 / 隐藏 / 删除）仍是
 `manage-forum` 插件，两者可以分别安装。
+
+论坛登录后还会出现“私信”页：FoF Byōbu 把私密讨论放在普通讨论表里，用
+`filter[q]=is:private` 过滤，详情和回复因此复用主题页的代码。未登录时页面
+提示先登录，而不是把公开列表伪装成私信；新建私信需要先选收件人，暂未实现。
+论坛能力与扩展的完整对照见 [`docs/forum-gaps.md`](docs/forum-gaps.md)。
 
 扩展还能声明另外几类接口（详见主项目 `dev-docs/PLUGINS.md`）：
 

@@ -71,7 +71,10 @@ int main() {
             "lastPostedAt": "2026-06-20T09:07:00+00:00",
             "isApproved": true,
             "isSticky": true,
-            "isLocked": true
+            "isLocked": true,
+            "participantCount": 2,
+            "isPrivateDiscussion": true,
+            "canReply": true
           },
           "relationships": {
             "user": {"data": {"type": "users", "id": "2"}},
@@ -118,6 +121,11 @@ int main() {
     CHECK(page.items[0].canDelete);
     CHECK(page.items[1].sticky);
     CHECK(page.items[1].locked);
+    CHECK(!page.items[0].privateDiscussion);
+    CHECK(!page.items[0].canReply);
+    CHECK(page.items[1].privateDiscussion);
+    CHECK(page.items[1].canReply);
+    CHECK(page.items[1].participantCount == 2);
     CHECK(FormatForumDate(page.items[0].lastPostedAt) == "2026-10-08 09:30");
 
     const auto thread_json = nlohmann::json::parse(R"({

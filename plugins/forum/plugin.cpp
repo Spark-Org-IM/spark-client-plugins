@@ -71,6 +71,10 @@ std::string Subtitle(const ForumDiscussion& discussion,
     parts.push_back(std::to_string(discussion.commentCount) +
                     Tr(" 条回复", " replies", lang));
   }
+  if (discussion.privateDiscussion && discussion.participantCount > 0) {
+    parts.push_back(std::to_string(discussion.participantCount) +
+                    Tr(" 位参与者", " participants", lang));
+  }
   const std::string date = FormatForumDate(
       discussion.lastPostedAt.empty() ? discussion.createdAt
                                       : discussion.lastPostedAt);
@@ -93,7 +97,9 @@ nlohmann::json DiscussionItem(const ForumDiscussion& discussion,
                     : discussion.title},
       {"subtitle", Subtitle(discussion, lang)},
   };
-  if (discussion.sticky) {
+  if (discussion.privateDiscussion) {
+    item["badge"] = Tr("私信", "private", lang);
+  } else if (discussion.sticky) {
     item["badge"] = Tr("置顶", "pinned", lang);
   } else if (discussion.locked) {
     item["badge"] = Tr("已锁定", "locked", lang);
@@ -138,21 +144,23 @@ nlohmann::json CreateForm(const std::string& lang) {
 }
 
 nlohmann::json ListView(const ForumPage& page, const std::string& lang,
-                        bool can_post) {
+                        bool can_post, const std::string& title,
+                        bool show_create) {
   nlohmann::json items = nlohmann::json::array();
   for (const auto& discussion : page.items) {
     items.push_back(DiscussionItem(discussion, lang));
   }
   nlohmann::json view = {
       {"type", "list"},
-      {"title", Tr("论坛", "Forum", lang)},
+      {"title", title},
       {"items", items},
       // Opaque cursor for the next page, empty on the last page.
       {"next", page.next},
   };
   // Flarum rejects posts from anonymous visitors; hide the form instead of
-  // showing one that can only fail.
-  if (can_post) view["form"] = CreateForm(lang);
+  // showing one that can only fail. Private messages reuse this view but new
+  // recipients cannot be picked here, so they get no create form.
+  if (can_post && show_create) view["form"] = CreateForm(lang);
   return view;
 }
 
@@ -171,6 +179,15 @@ nlohmann::json DetailView(const ForumThread& thread, const std::string& lang,
   }
   meta.push_back({{"label", Tr("回复", "Replies", lang)},
                   {"value", std::to_string(discussion.commentCount)}});
+  if (discussion.privateDiscussion) {
+    meta.push_back({{"label", Tr("类型", "Type", lang)},
+                    {"value", Tr("私信", "Private message", lang)}});
+    if (discussion.participantCount > 0) {
+      meta.push_back(
+          {{"label", Tr("参与者", "Participants", lang)},
+           {"value", std::to_string(discussion.participantCount)}});
+    }
+  }
   if (!discussion.url.empty()) {
     meta.push_back(
         {{"label", Tr("原文", "Source", lang)}, {"value", discussion.url}});
@@ -196,7 +213,9 @@ nlohmann::json DetailView(const ForumThread& thread, const std::string& lang,
       {"meta", meta},
       {"body", nlohmann::json::array({text_block})},
   };
-  if (can_post) view["form"] = ReplyForm(discussion.id, lang);
+  if (can_post && (!discussion.privateDiscussion || discussion.canReply)) {
+    view["form"] = ReplyForm(discussion.id, lang);
+  }
   if (!thread.tags.empty()) {
     nlohmann::json tags = nlohmann::json::array();
     for (const auto& tag : thread.tags) {
@@ -240,7 +259,10 @@ class ForumExtension : public plugin::Plugin {
   std::string PagesJson() const override {
     return R"([{"id":"forum",)"
            R"("title":{"zh-cn":"论坛","en-us":"Forum"},)"
-           R"("icon":"forum","order":20}])";
+           R"("icon":"forum","order":20},)"
+           R"({"id":"messages",)"
+           R"("title":{"zh-cn":"私信","en-us":"Messages"},)"
+           R"("icon":"mail","order":21}])";
   }
 
   // The page is also offered as a top bar shortcut, so either frontend can
@@ -281,10 +303,28 @@ class ForumExtension : public plugin::Plugin {
       return DetailView(thread.value, lang_, Width(query), CanPost()).dump();
     }
 
-    auto page =
-        client_.Discussions(PageSize(), query.value("next", std::string{}));
-    if (!page.ok) return ErrorView(Describe(page.error)).dump();
-    return ListView(page.value, lang_, CanPost()).dump();
+    // fof/byobu private discussions are the same resource as public topics,
+    // but only recipients may list them. Without a forum session the request
+    // would silently behave like the public list, so say what is missing.
+    const bool messages =
+        query.value("page", std::string{"forum"}) == "messages";
+    if (messages && !Authenticated()) {
+      return ErrorView(Tr("请先在「我的」页登录论坛，再查看私信",
+                          "Sign in to the forum from the My page to read "
+                          "messages",
+                          lang_))
+          .dump();
+    }
+
+    auto listing = messages
+                       ? client_.PrivateDiscussions(
+                             PageSize(), query.value("next", std::string{}))
+                       : client_.Discussions(
+                             PageSize(), query.value("next", std::string{}));
+    if (!listing.ok) return ErrorView(Describe(listing.error)).dump();
+    const std::string title =
+        messages ? Tr("私信", "Messages", lang_) : Tr("论坛", "Forum", lang_);
+    return ListView(listing.value, lang_, CanPost(), title, !messages).dump();
   }
 
   std::string SubmitJson(const std::string& form) const override {
@@ -344,13 +384,15 @@ class ForumExtension : public plugin::Plugin {
 
   // Anonymous visitors may read but not post. An older host returns an empty
   // status string, in which case the previous behaviour is kept.
-  bool CanPost() const {
+  bool Authenticated() const {
     const std::string raw = host().AuthStatus();
     if (raw.empty()) return true;
     const nlohmann::json status = nlohmann::json::parse(raw, nullptr, false);
     if (!status.is_object()) return true;
     return status.value("authenticated", true);
   }
+
+  bool CanPost() const { return Authenticated(); }
 
   static int Width(const nlohmann::json& query) {
     int width = query.value("width", kDefaultWidth);
@@ -427,7 +469,8 @@ class ForumExtension : public plugin::Plugin {
       return Accepted(Tr("已发布", "Posted", lang_), nlohmann::json::object());
     }
     return Accepted(Tr("已发布", "Posted", lang_),
-                    ListView(page.value, lang_, true));
+                    ListView(page.value, lang_, true,
+                             Tr("论坛", "Forum", lang_), true));
   }
 
   mutable ForumClient client_;

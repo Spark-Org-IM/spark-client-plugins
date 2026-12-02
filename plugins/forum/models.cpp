@@ -162,9 +162,13 @@ ForumDiscussion ParseDiscussion(const nlohmann::json& entry,
     discussion.createdAt = JsonString(attributes, "createdAt");
     discussion.lastPostedAt = JsonString(attributes, "lastPostedAt");
     discussion.commentCount = JsonInt(attributes, "commentCount");
+    discussion.participantCount = JsonInt(attributes, "participantCount");
     discussion.sticky = JsonBool(attributes, "isSticky", false);
     discussion.locked = JsonBool(attributes, "isLocked", false);
     discussion.approved = JsonBool(attributes, "isApproved", true);
+    discussion.privateDiscussion =
+        JsonBool(attributes, "isPrivateDiscussion", false);
+    discussion.canReply = JsonBool(attributes, "canReply", false);
     discussion.canSticky = JsonBool(attributes, "canSticky", false);
     discussion.canLock = JsonBool(attributes, "canLock", false);
     discussion.canHide = JsonBool(attributes, "canHide", false);

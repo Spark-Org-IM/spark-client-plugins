@@ -37,9 +37,14 @@ struct ForumDiscussion {
   std::vector<std::string> tagNames;
   std::vector<std::string> tagSlugs;
   int commentCount = 0;
+  int participantCount = 0;
   bool sticky = false;
   bool locked = false;
   bool approved = true;
+  // fof/byobu keeps private discussions in the regular discussion table and
+  // marks them with isPrivateDiscussion.
+  bool privateDiscussion = false;
+  bool canReply = false;
   bool canSticky = false;
   bool canLock = false;
   bool canHide = false;
