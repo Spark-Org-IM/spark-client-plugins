@@ -7,6 +7,8 @@ spark-client-plugins (0.2.2) trixie; urgency=medium
     （/api/v2/{lang}/user-search.json）、只读资料
     （/api/v2/{lang}/user/<name>.json），资料里的 PGP 公钥交给宿主
     import_pgp。成员和联系人都是人，共用同一个包和同一把账号令牌。
+  * contact 页增加联系人搜索（公开的 search.json?kind=contact），成员资料
+    补充 PGP 公钥创建时间。
   * 两个新页面都只做 JSON → 视图文档的转换，各自带单元测试；搜索需要登录，
     未登录时返回提示而不是空列表。
 

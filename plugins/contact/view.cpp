@@ -61,7 +61,8 @@ nlohmann::json ErrorView(const std::string& message) {
   return {{"type", "error"}, {"message", message}};
 }
 
-nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
+nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
+                        const std::string& query) {
   nlohmann::json items = nlohmann::json::array();
   if (page.is_object() && page.contains("items") && page.at("items").is_array()) {
     for (const auto& entry : page.at("items")) {
@@ -83,6 +84,12 @@ nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
       {"type", "list"},
       {"title", Tr("联系", "Contacts", lang)},
       {"items", std::move(items)},
+      {"input",
+       {{"key", "q"},
+        {"label",
+         {{"zh-cn", "搜索姓名或职务"},
+          {"en-us", "Search name or title"}}},
+        {"value", query}}},
   };
   if (page.is_object() && page.value("hasMore", false)) {
     const int limit = page.value("limit", 20);
@@ -90,6 +97,29 @@ nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
     view["next"] = std::to_string(offset + limit);
   }
   return view;
+}
+
+nlohmann::json SearchPage(const nlohmann::json& payload) {
+  nlohmann::json page = {
+      {"items", nlohmann::json::array()},
+      {"limit", 20},
+      {"offset", 0},
+      {"hasMore", false},
+  };
+  if (!payload.is_object()) return page;
+  if (payload.contains("groups") && payload.at("groups").is_object()) {
+    const nlohmann::json& groups = payload.at("groups");
+    if (groups.contains("contact") && groups.at("contact").is_object()) {
+      const nlohmann::json& group = groups.at("contact");
+      if (group.contains("items") && group.at("items").is_array()) {
+        page["items"] = group.at("items");
+      }
+    }
+  }
+  page["limit"] = payload.value("limit", 20);
+  page["offset"] = payload.value("offset", 0);
+  page["hasMore"] = payload.value("hasMore", false);
+  return page;
 }
 
 nlohmann::json DetailView(const nlohmann::json& item, const std::string& lang,

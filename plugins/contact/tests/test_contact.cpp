@@ -19,6 +19,20 @@ const nlohmann::json kPage = nlohmann::json::parse(R"({
      "url": "/contact#contact-jianyin", "priority": 1}
   ]})");
 
+const nlohmann::json kSearch = nlohmann::json::parse(R"({
+  "endpoint": "/api/v2/{lang}/search.json", "query": "jian",
+  "kinds": ["contact"], "total": 1, "count": 1, "limit": 20, "offset": 0,
+  "hasMore": false,
+  "groups": {
+    "contact": {
+      "kind": "contact", "count": 1,
+      "items": [
+        {"slug": "jianyin", "name": "Jianyin Li", "title": "Maintainer",
+         "url": "/contact#contact-jianyin", "priority": 2}
+      ]
+    }
+  }})");
+
 const nlohmann::json kItem = nlohmann::json::parse(R"({
   "slug": "jianyin", "name": "Jianyin Li", "title": "Maintainer",
   "url": "/contact#contact-jianyin", "priority": 1,
@@ -43,12 +57,38 @@ int main() {
   if (list.at("items").at(0).value("subtitle", "") != "Maintainer") {
     return Fail("item subtitle");
   }
+  if (list.at("items").at(0).value("url", "") != "/contact#contact-jianyin") {
+    return Fail("item url");
+  }
+  if (list.at("input").value("key", "") != "q") return Fail("input key");
+  if (!list.at("input").value("value", "").empty()) {
+    return Fail("initial input value");
+  }
   if (list.contains("next")) return Fail("last page has a cursor");
 
   nlohmann::json more = kPage;
   more["hasMore"] = true;
   if (spark::contact_ext::ListView(more, "en-us").value("next", "") != "20") {
     return Fail("next cursor");
+  }
+
+  // The cross-kind search response is unwrapped into the contact page shape,
+  // and the typed query travels back in the input field.
+  const nlohmann::json search = spark::contact_ext::ListView(
+      spark::contact_ext::SearchPage(kSearch), "zh-cn", "jian");
+  if (search.at("items").size() != 1) return Fail("search items");
+  if (search.at("items").at(0).value("title", "") != "Jianyin Li") {
+    return Fail("search item title");
+  }
+  if (search.at("input").value("value", "") != "jian") {
+    return Fail("search input value");
+  }
+  nlohmann::json search_more = kSearch;
+  search_more["hasMore"] = true;
+  if (spark::contact_ext::ListView(spark::contact_ext::SearchPage(search_more),
+                                   "en-us", "jian")
+          .value("next", "") != "20") {
+    return Fail("search next cursor");
   }
 
   const nlohmann::json detail =

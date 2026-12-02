@@ -30,6 +30,7 @@ const nlohmann::json kProfile = nlohmann::json::parse(R"({
     "emails": ["me@example.org"], "displayEmail": "me@example.org",
     "pgpPublicKey": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n",
     "pgpFingerprint": "AAAA BBBB", "pgpAlgorithm": "RSA 4096",
+    "pgpCreatedAt": "2026-10-07 12:00:00",
     "pgpSelfSignatures": 1, "pgpThirdPartySignatures": 0,
     "pgpRevoked": false
   }})");
@@ -69,15 +70,19 @@ int main() {
   if (!detail.contains("pgp_key")) return Fail("detail pgp_key");
   bool fingerprint = false;
   bool self_sig = false;
+  bool created = false;
   for (const auto& entry : detail.at("meta")) {
     const std::string label = entry.value("label", "");
     const std::string value = entry.value("value", "");
     if (label == "PGP" && value.find("AAAA BBBB") != std::string::npos) {
       fingerprint = true;
       if (value.find("自签名 1") != std::string::npos) self_sig = true;
+      if (value.find("创建于 2026-10-07 12:00:00") != std::string::npos) {
+        created = true;
+      }
     }
   }
-  if (!fingerprint || !self_sig) return Fail("detail pgp meta");
+  if (!fingerprint || !self_sig || !created) return Fail("detail pgp meta");
 
   if (spark::contact_ext::LoginRequiredView("zh-cn").value("type", "") !=
       "error") {

@@ -131,6 +131,10 @@ nlohmann::json MemberDetailView(const nlohmann::json& envelope,
   if (!pgp.empty()) {
     const std::string algorithm = Text(user, "pgpAlgorithm");
     if (!algorithm.empty()) pgp += " (" + algorithm + ")";
+    const std::string created = Text(user, "pgpCreatedAt");
+    if (!created.empty()) {
+      pgp += Tr(" · 创建于 ", " · created ", lang) + created;
+    }
     if (user.value("pgpRevoked", false)) pgp += Tr(" · 已吊销", " · revoked",
                                                    lang);
     const int self_sigs = user.value("pgpSelfSignatures", 0);

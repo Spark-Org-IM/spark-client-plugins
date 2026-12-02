@@ -16,11 +16,11 @@
 | `GET /api/v2/{lang}/news/{slug}.json` | 新闻全量（HTML 正文、地点、图片） | `news` 详情；`home` 详情；`search` 结果 |
 | `GET /api/v2/home-news.json` | 首页新闻清单（`max` / `picks` / `items`） | `home` 的“置顶” |
 | `GET /api/v2/notices.json` | 当前访客可见的站内公告 | `home` 的“通知”页 |
-| `GET /api/v2/{lang}/contact.json` | 联系人索引 | `contact` 列表 |
+| `GET /api/v2/{lang}/contact.json` | 联系人索引 | `contact` 列表；输入框用 `search.json?kind=contact` 搜索 |
 | `GET /api/v2/{lang}/contact/{slug}.json` | 联系人详情（电话/邮箱/主页/社交/PGP 公钥） | `contact` 详情 |
 | `GET /api/v2/{lang}/platform.json` | 平台索引（`slug` / `name` / `desc` / `url` / `pageUrl`） | `platform` 列表 |
 | `GET /api/v2/{lang}/platform/{slug}.json` | 平台详情 | `platform` 详情 |
-| `GET /api/v2/{lang}/search.json` | 跨类别搜索（`kinds` = news/contact/platform） | `search` 页 |
+| `GET /api/v2/{lang}/search.json` | 跨类别搜索（`kind` = news/contact/platform，缺省全部；响应里的 `kinds` 是分组结果） | `search` 页；`contact` 页取 `kind=contact` |
 | `GET /api/v2/{lang}/user-search.json` | 成员搜索（**需登录**，按可见性过滤，不含账号邮箱） | `contact` 的“成员”页 |
 | `GET /api/v2/{lang}/user/{username}.json` | 他人只读资料（本人/公开/登录可见；隐藏与不存在都是 404） | `contact` 的成员详情 |
 
@@ -32,6 +32,8 @@
   `import_pgp`；扩展不跑 gpg、也看不到钥匙环。
 - 成员搜索未登录时接口返回 `unauthenticated`，页面给出“请先在我的页登录”，
   而不是伪装成空结果。
+- `user-search.json` 必须带非空 `q`，没有“列出全部成员”的公开读法；
+  联系页的搜索走公开的 `search.json?kind=contact`，两条路径互不依赖。
 
 ## 2. 账号接口 → 客户端自身（不做成扩展）
 
@@ -80,3 +82,15 @@
 - `/about`、`/donate` 是服务端渲染的静态说明，没有 JSON 接口；需要的话用
   `url` 打开网页，不在客户端内重复实现。
 - `/setting` 是账号与站点设置，归客户端的“我的/设置”，不做扩展页。
+
+## 6. 已知缺口（扩展侧）
+
+- 成员资料里的 `avatar` 只有相对路径，视图文档没有图片字段；等宿主提供
+  头像/图片能力后再显示。
+- `users.json` / `groups.json` 及成员增删改需要 `users.manage`，属于站点
+  管理动作，不做成客户端扩展页。
+- `user/{username}.json` 不含用户组、加入时间等字段，服务端也没有这些
+  数据；成员页只能展示资料接口给出的字段。
+- 联系人索引只有 `slug` / `name` / `title` / `url` / `priority`，电话和邮箱
+  只在详情里；列表不额外逐条拉详情。
+- `self` 标记只用于“本人可编辑”，扩展不做编辑，所以不展示。

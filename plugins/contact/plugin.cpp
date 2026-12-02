@@ -203,8 +203,18 @@ class ContactExtension : public plugin::Plugin {
       return DetailView(payload, lang_, query.value("width", 80)).dump();
     }
 
-    std::string path = "/api/v2/" + UrlEncode(lang_) +
-                       "/contact.json?limit=" + std::to_string(PageSize());
+    const std::string q =
+        plugin_common::Trim(query.value("q", std::string{}));
+    std::string path;
+    if (q.empty()) {
+      path = "/api/v2/" + UrlEncode(lang_) +
+             "/contact.json?limit=" + std::to_string(PageSize());
+    } else {
+      // The site has no contact-only search endpoint; its public cross-kind
+      // search takes kind=contact and groups the hits by kind.
+      path = "/api/v2/" + UrlEncode(lang_) + "/search.json?q=" + UrlEncode(q) +
+             "&kind=contact&limit=" + std::to_string(PageSize());
+    }
     const std::string next = query.value("next", std::string{});
     if (!next.empty()) path += "&offset=" + UrlEncode(next);
 
@@ -215,7 +225,8 @@ class ContactExtension : public plugin::Plugin {
                           "The server returned an unexpected document", lang_))
           .dump();
     }
-    return ListView(payload, lang_).dump();
+    if (!q.empty()) return ListView(SearchPage(payload), lang_, q).dump();
+    return ListView(payload, lang_, q).dump();
   }
 
   std::string SubmitJson(const std::string& form) const override {
