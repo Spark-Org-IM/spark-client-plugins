@@ -15,7 +15,10 @@
 | `GET /api/v2/{lang}/news.json` | 新闻索引（`slug` / `date` / `title` / `url` / `priority` / `active`，分页） | `news` 列表；`home` 的“最新新闻” |
 | `GET /api/v2/{lang}/news/{slug}.json` | 新闻全量（HTML 正文、地点、图片） | `news` 详情；`home` 详情；`search` 结果 |
 | `GET /api/v2/home-news.json` | 首页新闻清单（`max` / `picks` / `items`） | `home` 的“置顶” |
-| `GET /api/v2/notices.json` | 当前访客可见的站内公告 | `home` 的“通知”页 |
+| `GET /api/v2/notices.json` | 当前访客可见的站内公告（banner） | `home` 的“公告”页 |
+| `GET /api/v2/notices.json?scope=center` | 通知中心历史（含已读，分页，`unread` / `hasMore` / 每行 `read`） | `home` 的“个人通知”页 |
+| `POST /api/v2/notices/read-all` | 把当前可见通知全部标为已读 | `home` 的“个人通知”：全部已读 |
+| `POST /api/v2/notices/dismiss` | 关闭单条通知（`{id}` 或 `{ids}`） | `home` 的“个人通知”：单条标记已读 |
 | `GET /api/v2/{lang}/contact.json` | 联系人索引 | `contact` 列表 |
 | `GET /api/v2/{lang}/contact/{slug}.json` | 联系人详情（电话/邮箱/主页/社交/PGP 公钥） | `contact` 详情 |
 | `GET /api/v2/{lang}/platform.json` | 平台索引（`slug` / `name` / `desc` / `url` / `pageUrl`） | `platform` 列表 |
@@ -26,8 +29,12 @@
 
 约定：
 
-- `notices.json` 的关闭动作（`POST /api/v2/notices/dismiss`）是**按访客的
-  Web 会话**记的，扩展没有会话，所以通知页只读。
+- 通知的已读/关闭动作既可以按登录用户的持久记录，也可以按匿名访客的
+  Web 会话记录。扩展没有会话 cookie，所以“公告”页保持只读；写动作只放在
+  需要登录的“个人通知”页，由宿主代理带上用户令牌。
+- “个人通知”页先看宿主的登录状态，未登录时提示去“我的”页登录。服务端对
+  匿名调用返回 200 + 空历史，而不是 401，所以这个前置判断是必需的。
+- 令牌过期时服务端同样只返回空历史；页面会显示空列表，而不是登录提示。
 - 成员资料里的 PGP 公钥只是数据，扩展把它放进 `pgp_key`，由宿主执行
   `import_pgp`；扩展不跑 gpg、也看不到钥匙环。
 - 成员搜索未登录时接口返回 `unauthenticated`，页面给出“请先在我的页登录”，
@@ -76,7 +83,8 @@
 网站路由：`/`（主页）、`/news`、`/notices`、`/platform`、`/contact`、`/about`、
 `/setting`、`/donate`、`/docs/api-guide.html`。
 
-- `/`、`/news`、`/notices`、`/platform`、`/contact` 有对应扩展页面。
+- `/`、`/news`、`/notices`、`/platform`、`/contact` 有对应扩展页面。通知中心
+  是客户端内的“个人通知”页，对应 `/notices` 的登录视图。
 - `/about`、`/donate` 是服务端渲染的静态说明，没有 JSON 接口；需要的话用
   `url` 打开网页，不在客户端内重复实现。
 - `/setting` 是账号与站点设置，归客户端的“我的/设置”，不做扩展页。

@@ -3,6 +3,11 @@
 // It composes three public documents: site info (name), home-news picks and
 // the latest news. Pinned picks keep the actions that manage them in the
 // manage-news plugin; this page is read-only.
+//
+// The same package also renders the site-wide announcements (/notices.json)
+// and the signed-in notification centre. Announcements stay read-only; only
+// the centre offers mark-all-read and per-notice dismiss, both proxied through
+// the host with the user's token.
 
 #include "plugin/sdk.h"
 
@@ -24,6 +29,12 @@ namespace {
 using plugin_common::Tr;
 
 constexpr int kLatestCount = 5;
+constexpr int kCenterPageSize = 20;
+constexpr int kCenterDetailLimit = 200;
+
+std::string Failure(const std::string& message) {
+  return nlohmann::json{{"ok", false}, {"message", message}}.dump();
+}
 
 std::string Describe(const nlohmann::json& payload) {
   if (payload.is_object() && payload.contains("error") &&
@@ -37,9 +48,27 @@ std::string Describe(const nlohmann::json& payload) {
   return "home request failed";
 }
 
+// Form documents come from the frontend, but a malformed one must not throw
+// across the C ABI, so read scalars defensively.
+std::string TextField(const nlohmann::json& object, const char* key) {
+  if (!object.is_object() || !object.contains(key)) return {};
+  const nlohmann::json& value = object.at(key);
+  if (value.is_string()) return value.get<std::string>();
+  if (value.is_number_integer()) return std::to_string(value.get<long long>());
+  return {};
+}
+
 bool IsError(const nlohmann::json& payload) {
   return payload.is_object() && payload.contains("error") &&
          payload.at("error").is_object();
+}
+
+bool IsAuthError(const nlohmann::json& payload) {
+  if (!IsError(payload)) return false;
+  const std::string code =
+      payload.at("error").value("code", std::string{});
+  return code == "unauthenticated" || code == "unauthorized" ||
+         code == "invalid_credentials";
 }
 
 std::string UrlEncode(const std::string& value) {
@@ -73,6 +102,17 @@ std::string SlugOf(const std::string& item) {
   return colon == std::string::npos ? std::string{} : item.substr(colon + 1);
 }
 
+// `next` is the opaque cursor the frontend echoes back; the centre uses the
+// next offset because the API is offset-paginated.
+int OffsetOf(const std::string& next) {
+  if (next.empty()) return 0;
+  try {
+    return std::max(0, std::stoi(next));
+  } catch (const std::exception&) {
+    return 0;
+  }
+}
+
 }  // namespace
 
 class HomeExtension : public plugin::Plugin {
@@ -103,15 +143,22 @@ class HomeExtension : public plugin::Plugin {
            R"("title":{"zh-cn":"主页","en-us":"Home"},)"
            R"("icon":"home","order":0},)"
            R"({"id":"notices",)"
-           R"("title":{"zh-cn":"通知","en-us":"Notices"},)"
-           R"("icon":"notifications","order":5}])";
+           R"("title":{"zh-cn":"公告","en-us":"Announcements"},)"
+           R"("icon":"notices","order":5},)"
+           R"({"id":"my-notices",)"
+           R"("title":{"zh-cn":"个人通知","en-us":"My notices"},)"
+           R"("icon":"notifications","order":6}])";
   }
 
   std::string TopbarJson() const override {
     return R"([{"id":"notices",)"
-           R"("title":{"zh-cn":"通知","en-us":"Notices"},)"
-           R"("icon":"notifications","kind":"page","target":"notices",)"
+           R"("title":{"zh-cn":"公告","en-us":"Announcements"},)"
+           R"("icon":"notices","kind":"page","target":"notices",)"
            R"("order":5},)"
+           R"({"id":"my-notices",)"
+           R"("title":{"zh-cn":"个人通知","en-us":"My notices"},)"
+           R"("icon":"notifications","kind":"page","target":"my-notices",)"
+           R"("order":6},)"
            R"({"id":"home",)"
            R"("title":{"zh-cn":"主页","en-us":"Home"},)"
            R"("icon":"home","kind":"page","target":"home","order":0}])";
@@ -138,9 +185,51 @@ class HomeExtension : public plugin::Plugin {
           .dump();
     }
 
-    // Two pages share one extension and one token: the dashboard and the
-    // site-wide notice board.
-    if (query.value("page", std::string("home")) == "notices") {
+    // Three pages share one extension and one token: the dashboard, the
+    // public announcement banner and the signed-in notification centre.
+    const std::string page = query.value("page", std::string("home"));
+    if (page == "my-notices") {
+      if (!Authenticated()) return LoginRequiredView(lang_).dump();
+      const std::string notice_item = query.value("item", std::string{});
+      if (!notice_item.empty()) {
+        std::string id = notice_item;
+        if (id.rfind("notice:", 0) == 0) id = id.substr(7);
+        // The detail request has no page cursor, so read the largest page the
+        // API allows and look the row up there.
+        const nlohmann::json center =
+            Request("/api/v2/notices.json?scope=center&limit=" +
+                    std::to_string(kCenterDetailLimit));
+        if (IsError(center)) {
+          if (IsAuthError(center)) return LoginRequiredView(lang_).dump();
+          return ErrorView(Describe(center)).dump();
+        }
+        if (!center.is_object()) {
+          return ErrorView(Tr("服务器返回了无法识别的数据",
+                              "The server returned an unexpected document",
+                              lang_))
+              .dump();
+        }
+        return NoticeCenterDetailView(center, id, lang_).dump();
+      }
+      const int offset = OffsetOf(query.value("next", std::string{}));
+      const nlohmann::json center =
+          Request("/api/v2/notices.json?scope=center&limit=" +
+                  std::to_string(kCenterPageSize) +
+                  "&offset=" + std::to_string(offset));
+      if (IsError(center)) {
+        if (IsAuthError(center)) return LoginRequiredView(lang_).dump();
+        return ErrorView(Describe(center)).dump();
+      }
+      if (!center.is_object()) {
+        return ErrorView(Tr("服务器返回了无法识别的数据",
+                            "The server returned an unexpected document",
+                            lang_))
+            .dump();
+      }
+      return NoticesCenterView(center, lang_).dump();
+    }
+
+    if (page == "notices") {
       const nlohmann::json notices = Request("/api/v2/notices.json");
       if (IsError(notices)) return ErrorView(Describe(notices)).dump();
       if (!notices.is_object()) {
@@ -194,14 +283,91 @@ class HomeExtension : public plugin::Plugin {
   }
 
   std::string SubmitJson(const std::string& form) const override {
-    (void)form;
-    return R"({"ok":false,)"
-           R"("message":"the home page has no forms; install manage-news to edit picks"})";
+    const nlohmann::json doc =
+        nlohmann::json::parse(form, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) {
+      return Failure(Tr("表单不是合法的 JSON", "Invalid form parameters",
+                        lang_));
+    }
+    if (!Authenticated()) {
+      return Failure(Tr("请先登录 Spark ORG 账号",
+                        "Sign in to Spark ORG first", lang_));
+    }
+
+    const std::string action = TextField(doc, "action");
+    if (action == "read-all") {
+      const nlohmann::json result =
+          Request("POST", "/api/v2/notices/read-all", "{}");
+      if (IsError(result)) {
+        if (IsAuthError(result)) {
+          return Failure(Tr("登录已失效，请重新登录",
+                            "Your sign-in expired; please sign in again",
+                            lang_));
+        }
+        return Failure(Describe(result));
+      }
+      const int updated = result.value("updated", 0);
+      if (updated <= 0) {
+        return nlohmann::json{{"ok", true},
+                              {"message", Tr("没有未读通知", "No unread notices",
+                                             lang_)}}
+            .dump();
+      }
+      return nlohmann::json{
+          {"ok", true},
+          {"message", Tr("已将 " + std::to_string(updated) + " 条通知标为已读",
+                         "Marked " + std::to_string(updated) +
+                             " notifications as read",
+                         lang_)},
+      }
+          .dump();
+    }
+
+    if (action == "dismiss") {
+      // The form carries the notice id; only personal rows render this form,
+      // so the announcement page stays read-only.
+      std::string raw_id = TextField(doc, "id");
+      if (raw_id.empty()) raw_id = TextField(doc, "item");
+      if (raw_id.rfind("notice:", 0) == 0) raw_id = raw_id.substr(7);
+      int id = 0;
+      try {
+        id = std::stoi(raw_id);
+      } catch (const std::exception&) {
+        id = 0;
+      }
+      if (id <= 0) {
+        return Failure(Tr("缺少通知 id", "Missing notice id", lang_));
+      }
+      const nlohmann::json result = Request(
+          "POST", "/api/v2/notices/dismiss",
+          nlohmann::json{{"id", id}}.dump());
+      if (IsError(result)) {
+        if (IsAuthError(result)) {
+          return Failure(Tr("登录已失效，请重新登录",
+                            "Your sign-in expired; please sign in again",
+                            lang_));
+        }
+        return Failure(Describe(result));
+      }
+      const int dismissed = result.value("dismissed", 0);
+      return nlohmann::json{
+          {"ok", true},
+          {"message", dismissed > 0
+                          ? Tr("已标记为已读", "Marked as read", lang_)
+                          : Tr("这条通知已经是已读", "This notice is already read",
+                               lang_)},
+      }
+          .dump();
+    }
+
+    return Failure(
+        Tr("未知的表单动作", "Unknown form action", lang_));
   }
 
  private:
-  nlohmann::json Request(const std::string& path) const {
-    const std::string raw = host().Request("@self", "GET", path);
+  nlohmann::json Request(const std::string& method, const std::string& path,
+                         const std::string& body) const {
+    const std::string raw = host().Request("@self", method, path, body);
     if (raw.empty()) {
       return {{"error",
                {{"code", "no_host"},
@@ -216,6 +382,22 @@ class HomeExtension : public plugin::Plugin {
                                "The server returned invalid JSON", lang_)}}}};
     }
     return parsed;
+  }
+
+  nlohmann::json Request(const std::string& path) const {
+    return Request("GET", path, "");
+  }
+
+  // ABI 2 host servers report whether a token is configured for the account
+  // page. The API itself treats a missing/expired token as anonymous, so this
+  // gate is what keeps public broadcasts out of the personal page. An older
+  // host has no auth_status field; there we let the API decide, like the forum
+  // plugin does.
+  bool Authenticated() const {
+    const std::string raw = host().AuthStatus();
+    if (raw.empty()) return true;
+    const nlohmann::json status = nlohmann::json::parse(raw, nullptr, false);
+    return !status.is_object() || status.value("authenticated", true);
   }
 
   int LatestCount() const {
