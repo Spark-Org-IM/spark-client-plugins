@@ -1,10 +1,10 @@
-#include "members/view.h"
+#include "contact/members_view.h"
 
 #include <string>
 
 #include "common/text.h"
 
-namespace spark::members_ext {
+namespace spark::contact_ext {
 namespace {
 
 using plugin_common::Tr;
@@ -47,10 +47,6 @@ std::string DisplayNameOf(const nlohmann::json& user) {
 
 }  // namespace
 
-nlohmann::json ErrorView(const std::string& message) {
-  return {{"type", "error"}, {"message", message}};
-}
-
 nlohmann::json LoginRequiredView(const std::string& lang) {
   return ErrorView(Tr("成员搜索需要先登录 Spark ORG 账号，请在“我的”页登录"
                       "后重试。",
@@ -59,8 +55,9 @@ nlohmann::json LoginRequiredView(const std::string& lang) {
                       lang));
 }
 
-nlohmann::json ListView(const nlohmann::json& payload,
-                        const std::string& query, const std::string& lang) {
+nlohmann::json MembersListView(const nlohmann::json& payload,
+                               const std::string& query,
+                               const std::string& lang) {
   nlohmann::json items = nlohmann::json::array();
   if (payload.is_object() && payload.contains("users") &&
       payload.at("users").is_array()) {
@@ -107,8 +104,8 @@ nlohmann::json ListView(const nlohmann::json& payload,
   return view;
 }
 
-nlohmann::json DetailView(const nlohmann::json& envelope,
-                          const std::string& lang) {
+nlohmann::json MemberDetailView(const nlohmann::json& envelope,
+                                const std::string& lang) {
   if (!envelope.is_object() || !envelope.contains("user") ||
       !envelope.at("user").is_object()) {
     return ErrorView(Tr("服务器返回了无法识别的用户资料",
@@ -158,4 +155,4 @@ nlohmann::json DetailView(const nlohmann::json& envelope,
   return view;
 }
 
-}  // namespace spark::members_ext
+}  // namespace spark::contact_ext

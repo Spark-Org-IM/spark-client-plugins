@@ -1,8 +1,12 @@
-// The contact extension: the Spark ORG "contact" page as an ABI 2 extension.
+// The contact extension: the Spark ORG "contact" and "members" pages as one
+// ABI 2 extension.
 //
-// List and detail come from /api/v2/{lang}/contact*.json; the detail may carry
-// an ASCII-armored PGP key. Importing it is a host action (import_pgp), so the
-// extension never runs gpg and never sees the keyring.
+// Both pages are about people: contact is the public team list, members is the
+// signed-in member directory. List and detail come from
+// /api/v2/{lang}/contact*.json and /api/v2/{lang}/user*.json; either detail may
+// carry an ASCII-armored PGP key. Importing it is a host action (import_pgp),
+// so the extension never runs gpg and never sees the keyring. Keeping both in
+// one package also keeps them on the same account token the host proxies.
 
 #include "plugin/sdk.h"
 
@@ -14,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include "common/text.h"
+#include "contact/members_view.h"
 #include "contact/view.h"
 
 namespace spark::contact_ext {
@@ -38,6 +43,16 @@ std::string Describe(const nlohmann::json& payload) {
 bool IsError(const nlohmann::json& payload) {
   return payload.is_object() && payload.contains("error") &&
          payload.at("error").is_object();
+}
+
+// Member search needs a signed-in account; the host reports that as an error
+// code rather than an HTTP status.
+bool IsUnauthenticated(const nlohmann::json& payload) {
+  if (!IsError(payload)) return false;
+  const std::string code =
+      payload.at("error").value("code", std::string{});
+  return code == "unauthenticated" || code == "unauthorized" ||
+         code == "forbidden";
 }
 
 std::string UrlEncode(const std::string& value) {
@@ -94,20 +109,26 @@ class ContactExtension : public plugin::Plugin {
   std::string PagesJson() const override {
     return R"([{"id":"contact",)"
            R"("title":{"zh-cn":"联系","en-us":"Contacts"},)"
-           R"("icon":"contact","order":40}])";
+           R"("icon":"contact","order":40},)"
+           R"({"id":"members",)"
+           R"("title":{"zh-cn":"成员","en-us":"Members"},)"
+           R"("icon":"members","order":45}])";
   }
 
   std::string TopbarJson() const override {
     return R"([{"id":"contact",)"
            R"("title":{"zh-cn":"联系","en-us":"Contacts"},)"
-           R"("icon":"contact","kind":"page","target":"contact","order":40}])";
+           R"("icon":"contact","kind":"page","target":"contact","order":40},)"
+           R"({"id":"members",)"
+           R"("title":{"zh-cn":"成员","en-us":"Members"},)"
+           R"("icon":"members","kind":"page","target":"members","order":45}])";
   }
 
   std::string SettingsSchemaJson() const override {
     return R"({"fields":[{"key":"page_size",)"
            R"("label":{"zh-cn":"每页条目数","en-us":"Entries per page"},)"
-           R"("help":{"zh-cn":"一页显示多少条联系人（5–100）。",)"
-           R"("en-us":"How many contacts one page shows (5-100)."},)"
+           R"("help":{"zh-cn":"一页显示多少条联系人/成员（5–100）。",)"
+           R"("en-us":"How many contacts or members one page shows (5-100)."},)"
            R"("type":"number","default":"20"}]})";
   }
 
@@ -122,6 +143,49 @@ class ContactExtension : public plugin::Plugin {
       return ErrorView(Tr("页面参数不是合法的 JSON", "Invalid page parameters",
                           lang_))
           .dump();
+    }
+
+    // One extension, two pages about people: the public contact list and the
+    // signed-in member directory.
+    if (query.value("page", std::string("contact")) == "members") {
+      const std::string member = query.value("item", std::string{});
+      if (!member.empty()) {
+        const nlohmann::json profile = Request(
+            "/api/v2/" + UrlEncode(lang_) + "/user/" + UrlEncode(member) +
+            ".json");
+        if (IsUnauthenticated(profile)) return LoginRequiredView(lang_).dump();
+        if (IsError(profile)) return ErrorView(Describe(profile)).dump();
+        if (!profile.is_object()) {
+          return ErrorView(Tr("服务器返回了无法识别的数据",
+                              "The server returned an unexpected document",
+                              lang_))
+              .dump();
+        }
+        return MemberDetailView(profile, lang_).dump();
+      }
+
+      const std::string q =
+          plugin_common::Trim(query.value("q", std::string{}));
+      if (q.empty()) {
+        // Nothing typed yet: show the search box and an empty list.
+        return MembersListView(nlohmann::json::object(), q, lang_).dump();
+      }
+
+      std::string path = "/api/v2/" + UrlEncode(lang_) +
+                         "/user-search.json?q=" + UrlEncode(q) +
+                         "&limit=" + std::to_string(PageSize());
+      const std::string member_next = query.value("next", std::string{});
+      if (!member_next.empty()) path += "&offset=" + UrlEncode(member_next);
+
+      const nlohmann::json payload = Request(path);
+      if (IsUnauthenticated(payload)) return LoginRequiredView(lang_).dump();
+      if (IsError(payload)) return ErrorView(Describe(payload)).dump();
+      if (!payload.is_object()) {
+        return ErrorView(Tr("服务器返回了无法识别的数据",
+                            "The server returned an unexpected document", lang_))
+            .dump();
+      }
+      return MembersListView(payload, q, lang_).dump();
     }
 
     const std::string item = query.value("item", std::string{});
@@ -156,7 +220,8 @@ class ContactExtension : public plugin::Plugin {
 
   std::string SubmitJson(const std::string& form) const override {
     (void)form;
-    return R"({"ok":false,"message":"the contact page has no forms"})";
+    return R"({"ok":false,)"
+           R"("message":"the contact and member pages have no forms"})";
   }
 
  private:

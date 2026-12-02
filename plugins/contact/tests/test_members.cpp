@@ -3,7 +3,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "members/view.h"
+#include "contact/members_view.h"
 
 namespace {
 
@@ -38,7 +38,7 @@ const nlohmann::json kProfile = nlohmann::json::parse(R"({
 
 int main() {
   const nlohmann::json list =
-      spark::members_ext::ListView(kSearch, "jia", "zh-cn");
+      spark::contact_ext::MembersListView(kSearch, "jia", "zh-cn");
   if (list.value("type", "") != "list") return Fail("list type");
   if (list.value("title", "") != "成员") return Fail("list title");
   if (list.at("items").size() != 2) return Fail("list items");
@@ -62,7 +62,7 @@ int main() {
   }
 
   const nlohmann::json detail =
-      spark::members_ext::DetailView(kProfile, "zh-cn");
+      spark::contact_ext::MemberDetailView(kProfile, "zh-cn");
   if (detail.value("type", "") != "detail") return Fail("detail type");
   if (detail.value("item", "") != "jianyin") return Fail("detail item");
   if (detail.value("title", "") != "Jianyin Li") return Fail("detail title");
@@ -79,11 +79,11 @@ int main() {
   }
   if (!fingerprint || !self_sig) return Fail("detail pgp meta");
 
-  if (spark::members_ext::LoginRequiredView("zh-cn").value("type", "") !=
+  if (spark::contact_ext::LoginRequiredView("zh-cn").value("type", "") !=
       "error") {
     return Fail("login required view");
   }
-  if (spark::members_ext::DetailView(nlohmann::json::object(), "zh-cn")
+  if (spark::contact_ext::MemberDetailView(nlohmann::json::object(), "zh-cn")
           .value("type", "") != "error") {
     return Fail("bad profile");
   }

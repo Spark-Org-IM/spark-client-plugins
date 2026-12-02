@@ -49,9 +49,11 @@ Description: platform page for Spark ORG clients
 Package: sparkapp-extension-contact
 Architecture: any
 Depends: sparkapp-core (>= 0.6.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
-Description: contact page for Spark ORG clients
- Adds the contact list and detail pages to the Spark ORG clients, including
- the PGP public key import. Requests are proxied by the client, so the
+Description: contact and member pages for Spark ORG clients
+ Adds the public contact list and the signed-in member directory (search and
+ profiles) to the Spark ORG clients, including the PGP public key import.
+ Both pages are about the same people and share the host's account token, so
+ one package carries both. Requests are proxied by the client, so the
  extension never receives account tokens or the keyring.
 
 # The news page. Editing stays in sparkapp-plugin-news, so the read-only page
@@ -78,28 +80,9 @@ Description: search page for Spark ORG clients
 Package: sparkapp-extension-home
 Architecture: any
 Depends: sparkapp-core (>= 0.6.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
-Description: home page for Spark ORG clients
- Adds the home dashboard (pinned picks and latest news) to the Spark ORG
- clients. Managing the picks stays in sparkapp-plugin-news. Requests are
- proxied by the client, so the extension never receives account tokens.
-
-# The notices board: site-wide announcements, public and read-only.
-Package: sparkapp-extension-notices
-Architecture: any
-Depends: sparkapp-core (>= 0.6.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
-Description: notices page for Spark ORG clients
- Adds the announcements page reading /api/v2/notices.json: title, body,
- severity badge and link of every active notice. Dismissing a notice is
- per-visitor and stays in the web UI. Requests are proxied by the client, so
- the extension never receives account tokens.
-
-# The member directory: search and profiles, both behind the account token.
-Package: sparkapp-extension-members
-Architecture: any
-Depends: sparkapp-core (>= 0.6.4), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
-Description: member directory for Spark ORG clients
- Adds the member search (/api/v2/{lang}/user-search.json) and profile
- (/api/v2/{lang}/user/<name>.json) pages. Search needs a signed-in Spark ORG
- account; profiles follow the site's visibility rules and may offer a PGP
- public key for import. Requests are proxied by the client, so the extension
- never receives account tokens.
+Description: home dashboard and notices for Spark ORG clients
+ Adds the home dashboard (pinned picks, latest news) and the notice board
+ (/api/v2/notices.json) to the Spark ORG clients. Both are site-wide feeds,
+ so one package carries both. Managing the picks stays in sparkapp-plugin-news.
+ Requests are proxied by the client, so the extension never receives account
+ tokens.

@@ -3,7 +3,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "notices/view.h"
+#include "home/notices_view.h"
 
 namespace {
 
@@ -24,7 +24,7 @@ const nlohmann::json kPayload = nlohmann::json::parse(R"({
 
 int main() {
   const nlohmann::json list =
-      spark::notices_ext::ListView(kPayload, "zh-cn");
+      spark::home_ext::NoticesListView(kPayload, "zh-cn");
   if (list.value("type", "") != "list") return Fail("list type");
   if (list.value("title", "") != "通知") return Fail("list title");
   if (list.at("items").size() != 2) return Fail("list items");
@@ -42,7 +42,7 @@ int main() {
   }
 
   const nlohmann::json detail =
-      spark::notices_ext::DetailView(kPayload, "1", "zh-cn");
+      spark::home_ext::NoticeDetailView(kPayload, "1", "zh-cn");
   if (detail.value("type", "") != "detail") return Fail("detail type");
   if (detail.value("title", "") != "维护公告") return Fail("detail title");
   if (detail.value("url", "") != "https://status.example.org/") {
@@ -68,7 +68,7 @@ int main() {
   const nlohmann::json empty = nlohmann::json::parse(
       R"({"notices":[{"id":3,"title":"空","body":"","level":"info"}]})");
   const nlohmann::json empty_detail =
-      spark::notices_ext::DetailView(empty, "3", "zh-cn");
+      spark::home_ext::NoticeDetailView(empty, "3", "zh-cn");
   if (empty_detail.at("body").size() != 1) return Fail("empty body block");
   if (empty_detail.at("body").at(0).value("text", "").find("没有正文") ==
       std::string::npos) {
@@ -78,22 +78,22 @@ int main() {
   const nlohmann::json dated = nlohmann::json::parse(
       R"({"notices":[{"id":4,"title":"时间","body":"",
                       "createdAt":"2026-12-01 13:40:45"}]})");
-  if (spark::notices_ext::ListView(dated, "zh-cn")
+  if (spark::home_ext::NoticesListView(dated, "zh-cn")
           .at("items").at(0).value("subtitle", "") != "2026-12-01 13:40:45") {
     return Fail("subtitle date fallback");
   }
 
-  if (spark::notices_ext::DetailView(kPayload, "9", "zh-cn")
+  if (spark::home_ext::NoticeDetailView(kPayload, "9", "zh-cn")
           .value("type", "") != "error") {
     return Fail("missing notice");
   }
 
-  if (spark::notices_ext::ErrorView("boom").value("type", "") != "error") {
+  if (spark::home_ext::ErrorView("boom").value("type", "") != "error") {
     return Fail("error view");
   }
 
   const nlohmann::json english =
-      spark::notices_ext::ListView(kPayload, "en-us");
+      spark::home_ext::NoticesListView(kPayload, "en-us");
   if (english.value("title", "") != "Notices") return Fail("en-us title");
   std::printf("notices view tests passed\n");
   return 0;

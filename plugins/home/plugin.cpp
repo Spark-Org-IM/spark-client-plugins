@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include "common/text.h"
+#include "home/notices_view.h"
 #include "home/view.h"
 
 namespace spark::home_ext {
@@ -100,11 +101,18 @@ class HomeExtension : public plugin::Plugin {
   std::string PagesJson() const override {
     return R"([{"id":"home",)"
            R"("title":{"zh-cn":"主页","en-us":"Home"},)"
-           R"("icon":"home","order":0}])";
+           R"("icon":"home","order":0},)"
+           R"({"id":"notices",)"
+           R"("title":{"zh-cn":"通知","en-us":"Notices"},)"
+           R"("icon":"notifications","order":5}])";
   }
 
   std::string TopbarJson() const override {
-    return R"([{"id":"home",)"
+    return R"([{"id":"notices",)"
+           R"("title":{"zh-cn":"通知","en-us":"Notices"},)"
+           R"("icon":"notifications","kind":"page","target":"notices",)"
+           R"("order":5},)"
+           R"({"id":"home",)"
            R"("title":{"zh-cn":"主页","en-us":"Home"},)"
            R"("icon":"home","kind":"page","target":"home","order":0}])";
   }
@@ -128,6 +136,25 @@ class HomeExtension : public plugin::Plugin {
       return ErrorView(Tr("页面参数不是合法的 JSON", "Invalid page parameters",
                           lang_))
           .dump();
+    }
+
+    // Two pages share one extension and one token: the dashboard and the
+    // site-wide notice board.
+    if (query.value("page", std::string("home")) == "notices") {
+      const nlohmann::json notices = Request("/api/v2/notices.json");
+      if (IsError(notices)) return ErrorView(Describe(notices)).dump();
+      if (!notices.is_object()) {
+        return ErrorView(Tr("服务器返回了无法识别的数据",
+                            "The server returned an unexpected document", lang_))
+            .dump();
+      }
+      const std::string notice_item = query.value("item", std::string{});
+      if (!notice_item.empty()) {
+        std::string id = notice_item;
+        if (id.rfind("notice:", 0) == 0) id = id.substr(7);
+        return NoticeDetailView(notices, id, lang_).dump();
+      }
+      return NoticesListView(notices, lang_).dump();
     }
 
     const std::string item = query.value("item", std::string{});

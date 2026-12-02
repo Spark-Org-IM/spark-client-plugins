@@ -1,10 +1,10 @@
-#include "notices/view.h"
+#include "home/notices_view.h"
 
 #include <string>
 
 #include "common/text.h"
 
-namespace spark::notices_ext {
+namespace spark::home_ext {
 namespace {
 
 using plugin_common::Tr;
@@ -79,12 +79,8 @@ const nlohmann::json* FindNotice(const nlohmann::json& payload,
 
 }  // namespace
 
-nlohmann::json ErrorView(const std::string& message) {
-  return {{"type", "error"}, {"message", message}};
-}
-
-nlohmann::json ListView(const nlohmann::json& payload,
-                        const std::string& lang) {
+nlohmann::json NoticesListView(const nlohmann::json& payload,
+                               const std::string& lang) {
   nlohmann::json items = nlohmann::json::array();
   if (payload.is_object() && payload.contains("notices") &&
       payload.at("notices").is_array()) {
@@ -116,8 +112,9 @@ nlohmann::json ListView(const nlohmann::json& payload,
   };
 }
 
-nlohmann::json DetailView(const nlohmann::json& payload, const std::string& id,
-                          const std::string& lang) {
+nlohmann::json NoticeDetailView(const nlohmann::json& payload,
+                                const std::string& id,
+                                const std::string& lang) {
   const nlohmann::json* notice = FindNotice(payload, id);
   if (notice == nullptr) {
     return ErrorView(Tr("这条通知已经不存在了", "This notice no longer exists",
@@ -161,4 +158,4 @@ nlohmann::json DetailView(const nlohmann::json& payload, const std::string& id,
   return view;
 }
 
-}  // namespace spark::notices_ext
+}  // namespace spark::home_ext

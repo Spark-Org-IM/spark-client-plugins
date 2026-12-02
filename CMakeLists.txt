@@ -110,7 +110,8 @@ spark_add_extension(spark-extension-platform sparkapp-extension-platform
 
 spark_add_extension(spark-extension-contact sparkapp-extension-contact
   plugins/contact/plugin.cpp
-  plugins/contact/view.cpp)
+  plugins/contact/view.cpp
+  plugins/contact/members_view.cpp)
 
 spark_add_extension(spark-extension-news sparkapp-extension-news
   plugins/news/plugin.cpp
@@ -128,15 +129,8 @@ spark_add_extension(spark-extension-search sparkapp-extension-search
 spark_add_extension(spark-extension-home sparkapp-extension-home
   plugins/home/plugin.cpp
   plugins/home/view.cpp
+  plugins/home/notices_view.cpp
   plugins/news/view.cpp)
-
-spark_add_extension(spark-extension-notices sparkapp-extension-notices
-  plugins/notices/plugin.cpp
-  plugins/notices/view.cpp)
-
-spark_add_extension(spark-extension-members sparkapp-extension-members
-  plugins/members/plugin.cpp
-  plugins/members/view.cpp)
 
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
@@ -204,6 +198,25 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   add_test(NAME spark-extension-contact-tests
            COMMAND spark-extension-contact-tests)
 
+  # The member directory shares the contact extension, so it gets its own test
+  # binary over the same sources.
+  add_executable(spark-extension-contact-members-tests
+    plugins/contact/tests/test_members.cpp
+    plugins/contact/view.cpp
+    plugins/contact/members_view.cpp
+  )
+  target_include_directories(spark-extension-contact-members-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-contact-members-tests PRIVATE
+    spark_plugin_json)
+  target_compile_definitions(spark-extension-contact-members-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-contact-members-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-contact-members-tests
+           COMMAND spark-extension-contact-members-tests)
+
   add_executable(spark-extension-news-tests
     plugins/news/tests/test_news.cpp
     plugins/news/view.cpp
@@ -253,35 +266,21 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   add_test(NAME spark-extension-home-tests
            COMMAND spark-extension-home-tests)
 
-  add_executable(spark-extension-notices-tests
-    plugins/notices/tests/test_notices.cpp
-    plugins/notices/view.cpp
+  add_executable(spark-extension-home-notices-tests
+    plugins/home/tests/test_notices.cpp
+    plugins/home/view.cpp
+    plugins/home/notices_view.cpp
+    plugins/news/view.cpp
   )
-  target_include_directories(spark-extension-notices-tests PRIVATE
+  target_include_directories(spark-extension-home-notices-tests PRIVATE
     "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
-  target_link_libraries(spark-extension-notices-tests PRIVATE
+  target_link_libraries(spark-extension-home-notices-tests PRIVATE
     spark_plugin_json)
-  target_compile_definitions(spark-extension-notices-tests PRIVATE
+  target_compile_definitions(spark-extension-home-notices-tests PRIVATE
     SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
-  target_compile_options(spark-extension-notices-tests PRIVATE
+  target_compile_options(spark-extension-home-notices-tests PRIVATE
     ${SPARK_PLUGINS_WARNING_FLAGS})
-  add_test(NAME spark-extension-notices-tests
-           COMMAND spark-extension-notices-tests)
-
-  add_executable(spark-extension-members-tests
-    plugins/members/tests/test_members.cpp
-    plugins/members/view.cpp
-  )
-  target_include_directories(spark-extension-members-tests PRIVATE
-    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
-  target_link_libraries(spark-extension-members-tests PRIVATE
-    spark_plugin_json)
-  target_compile_definitions(spark-extension-members-tests PRIVATE
-    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
-  target_compile_options(spark-extension-members-tests PRIVATE
-    ${SPARK_PLUGINS_WARNING_FLAGS})
-  add_test(NAME spark-extension-members-tests
-           COMMAND spark-extension-members-tests)
+  add_test(NAME spark-extension-home-notices-tests
+           COMMAND spark-extension-home-notices-tests)
 endif()

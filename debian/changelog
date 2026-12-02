@@ -1,15 +1,16 @@
 spark-client-plugins (0.2.2) trixie; urgency=medium
 
-  * New notices extension (sparkapp-extension-notices): the site announces
-    maintenance and news globally through /api/v2/notices.json, so the
-    clients now get a matching page with severity badges and links.
-  * New member directory extension (sparkapp-extension-members): member
-    search and profiles from /api/v2/{lang}/user-search.json and
-    /api/v2/{lang}/user/<name>.json, including the PGP public key import.
-    It needs the new site API and a signed-in Spark ORG account, so its
-    packages depend on sparkapp-core >= 0.6.4.
+  * home 扩展增加“通知”页：新版站点用 /api/v2/notices.json 发布站内公告，
+    列表带等级徽标，详情给出等级、发布时间、正文与外链。公告和主页都是
+    站点级信息，放在同一个包里，不新增包。
+  * contact 扩展增加“成员”页：按用户名/显示名搜索
+    （/api/v2/{lang}/user-search.json）、只读资料
+    （/api/v2/{lang}/user/<name>.json），资料里的 PGP 公钥交给宿主
+    import_pgp。成员和联系人都是人，共用同一个包和同一把账号令牌。
+  * 两个新页面都只做 JSON → 视图文档的转换，各自带单元测试；搜索需要登录，
+    未登录时返回提示而不是空列表。
 
- -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Tue, 01 Dec 2026 16:10:00 +0800
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 10:20:00 +0800
 
 spark-client-plugins (0.2.1) trixie; urgency=medium
 

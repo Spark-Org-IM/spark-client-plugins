@@ -212,7 +212,9 @@ jobs:
             cp bundle/linux-${arch}/*.buildinfo "$root/source/"
             cp bundle/linux-${arch}/*.so "$root/modules/$arch/"
           done
+          mkdir -p "$root/docs"
           cp README.md LICENSE VERSION "$root/"
+          cp docs/*.md "$root/docs/"
           (
             cd "$root"
             find . -type f ! -name SHA256SUMS -printf '%P\n' | sort \

@@ -27,12 +27,13 @@
 | --- | --- | --- | --- |
 | `plugins/forum` | `forum` | 论坛页面：主题列表、主题详情、回复、发新帖 | 论坛账号自身的权限 |
 | `plugins/platform` | `platform` | 平台页面：列表、详情、打开外链 | 无（复用主站 API） |
-| `plugins/contact` | `contact` | 联系页面：列表、详情、PGP 公钥导入 | 无（复用主站 API） |
+| `plugins/contact` | `contact`、`members` | 联系页 + 成员页：名单、详情、成员搜索/资料、PGP 公钥导入 | 成员搜索需登录 Spark ORG 账号 |
 | `plugins/news` | `news` | 新闻页面：列表、详情、HTML 转纯文本 | 无（只读；编辑用 `manage-news`） |
 | `plugins/search` | `search` | 搜索页面：关键词输入、跨类别结果 | 无（复用主站 API） |
-| `plugins/home` | `home` | 主页：站点名、置顶新闻、最新新闻 | 无（只读；置顶管理用 `manage-news`） |
-| `plugins/notices` | `notices` | 通知页：站内公告列表、正文、等级、外链 | 无（公告是公开数据） |
-| `plugins/members` | `members` | 成员页：按用户名/显示名搜索、资料详情、PGP 公钥导入 | 需登录 Spark ORG 账号（资料按站点可见性） |
+| `plugins/home` | `home`、`notices` | 主页 + 通知页：站点名、置顶/最新新闻、站内公告 | 无（只读；置顶管理用 `manage-news`） |
+
+新版站点每个接口归谁用、为什么没有对应的扩展页面，见
+[`docs/api-map.md`](docs/api-map.md)。
 
 `plugins/forum` 取代 0.5.0 之前编进 `sparkapp-core` 的论坛页。它需要
 ABI 2（`pages_json` / `view_json` / `submit_json`），所以包依赖
