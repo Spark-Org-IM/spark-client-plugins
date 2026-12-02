@@ -21,6 +21,7 @@ const nlohmann::json kLatest = nlohmann::json::parse(R"({
     {"slug": "launch", "title": "站点上线",
      "date": {"start": "2026-11-29", "accuracy": "day"}},
     {"slug": "meetup", "title": "线下活动",
+     "url": "/news#server-meetup",
      "date": {"start": "2026-11-01", "accuracy": "month"}}
   ]})");
 
@@ -38,6 +39,12 @@ int main() {
   if (items.at(1).value("id", "") != "news:meetup") return Fail("latest id");
   if (items.at(1).value("subtitle", "") != "2026-11") {
     return Fail("latest date accuracy");
+  }
+  if (items.at(0).value("url", "") != "/news#news-launch") {
+    return Fail("pick url fallback");
+  }
+  if (items.at(1).value("url", "") != "/news#server-meetup") {
+    return Fail("latest url from index");
   }
 
   const nlohmann::json detail = spark::home_ext::DetailView(

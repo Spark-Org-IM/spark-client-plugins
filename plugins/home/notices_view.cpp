@@ -33,6 +33,13 @@ std::string LevelLabel(const std::string& level, const std::string& lang) {
   return {};
 }
 
+// Broadcast notices are the default; only personal ones need a marker.
+std::string AudienceLabel(const nlohmann::json& notice,
+                          const std::string& lang) {
+  return Text(notice, "target") == "user" ? Tr("个人", "Personal", lang)
+                                          : std::string{};
+}
+
 // Notices may contain newlines; list rows are one line, so collapse runs of
 // whitespace and cap the length.
 std::string OneLine(const std::string& text) {
@@ -91,6 +98,10 @@ nlohmann::json NoticesListView(const nlohmann::json& payload,
       const std::string title = Text(notice, "title");
       std::string subtitle = OneLine(Text(notice, "body"));
       if (subtitle.empty()) subtitle = OneLine(Text(notice, "createdAt"));
+      const std::string audience = AudienceLabel(notice, lang);
+      if (!audience.empty()) {
+        subtitle = subtitle.empty() ? audience : audience + " · " + subtitle;
+      }
       nlohmann::json item = {
           {"id", "notice:" + id},
           {"title", title.empty() ? Tr("（无标题）", "(untitled)", lang)
@@ -125,10 +136,26 @@ nlohmann::json NoticeDetailView(const nlohmann::json& payload,
   if (!level.empty()) {
     meta.push_back({{"label", Tr("等级", "Level", lang)}, {"value", level}});
   }
+  const std::string audience = AudienceLabel(*notice, lang);
+  if (!audience.empty()) {
+    meta.push_back(
+        {{"label", Tr("受众", "Audience", lang)}, {"value", audience}});
+  }
   const std::string created = Text(*notice, "createdAt");
   if (!created.empty()) {
     meta.push_back({{"label", Tr("发布时间", "Posted", lang)},
                     {"value", created}});
+  }
+  // Scheduling is optional; the public endpoint omits the fields when unset.
+  const std::string starts = Text(*notice, "startsAt");
+  if (!starts.empty()) {
+    meta.push_back({{"label", Tr("生效时间", "Starts", lang)},
+                    {"value", starts}});
+  }
+  const std::string ends = Text(*notice, "endsAt");
+  if (!ends.empty()) {
+    meta.push_back(
+        {{"label", Tr("结束时间", "Ends", lang)}, {"value", ends}});
   }
   if (!notice->value("active", true)) {
     meta.push_back({{"label", Tr("状态", "Status", lang)},

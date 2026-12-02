@@ -183,9 +183,11 @@ class HomeExtension : public plugin::Plugin {
     const nlohmann::json picks = Request("/api/v2/home-news.json");
     if (IsError(picks)) return ErrorView(Describe(picks)).dump();
 
+    // The news index returns inactive rows unless the filter is explicit, and
+    // the dashboard should only advertise published items.
     const nlohmann::json latest =
         Request("/api/v2/" + UrlEncode(lang_) + "/news.json?limit=" +
-                std::to_string(LatestCount()));
+                std::to_string(LatestCount()) + "&active=true");
     if (IsError(latest)) return ErrorView(Describe(latest)).dump();
 
     return HomeView(site, picks, latest, lang_).dump();

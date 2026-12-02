@@ -17,7 +17,9 @@ const nlohmann::json kPayload = nlohmann::json::parse(R"({
     {"id": 2, "title": "测试中", "body": "等等", "level": "success",
      "link": "", "target": "all"},
     {"id": 1, "title": "维护公告", "body": "今晚\n22:00 维护",
-     "level": "warning", "link": "https://status.example.org/"}
+     "level": "warning", "link": "https://status.example.org/",
+     "target": "user", "user": "jianyin",
+     "startsAt": "2026-12-01 20:00:00", "endsAt": "2026-12-01 23:00:00"}
   ]})");
 
 }  // namespace
@@ -32,8 +34,14 @@ int main() {
   const auto& first = list.at("items").at(0);
   if (first.value("id", "") != "notice:2") return Fail("item id");
   if (first.value("badge", "") != "成功") return Fail("item badge");
+  if (first.value("subtitle", "") != "等等") {
+    return Fail("broadcast subtitle stays plain");
+  }
 
   const auto& second = list.at("items").at(1);
+  if (second.value("subtitle", "").rfind("个人 · ", 0) != 0) {
+    return Fail("personal subtitle prefix");
+  }
   if (second.value("subtitle", "").find('\n') != std::string::npos) {
     return Fail("subtitle must be one line");
   }
@@ -56,13 +64,25 @@ int main() {
   }
   if (text.find("22:00") == std::string::npos) return Fail("detail body");
   bool level = false;
+  bool audience = false;
+  bool window = false;
   for (const auto& entry : detail.at("meta")) {
     if (entry.value("label", "") == "等级" &&
         entry.value("value", "") == "警告") {
       level = true;
     }
+    if (entry.value("label", "") == "受众" &&
+        entry.value("value", "") == "个人") {
+      audience = true;
+    }
+    if (entry.value("label", "") == "生效时间" &&
+        entry.value("value", "") == "2026-12-01 20:00:00") {
+      window = true;
+    }
   }
   if (!level) return Fail("detail level meta");
+  if (!audience) return Fail("detail audience meta");
+  if (!window) return Fail("detail start meta");
 
   // A notice without a body still renders one explanatory block.
   const nlohmann::json empty = nlohmann::json::parse(
