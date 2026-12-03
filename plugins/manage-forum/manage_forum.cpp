@@ -74,7 +74,7 @@ class ForumManagePlugin : public spark::plugin::Plugin {
 
   std::string Id() const override { return "manage-forum"; }
   std::string Name() const override { return "论坛管理"; }
-  std::string Version() const override { return "0.2.0"; }
+  std::string Version() const override { return "0.2.1"; }
 
   std::string ActionsJson() const override {
     json actions = json::array();

@@ -537,22 +537,25 @@ json ResolveReport(const plugin::Host& host, const std::string& lang,
 
   const Response deleted =
       Request(host, "DELETE", "/api/posts/" + item + "/flags", lang);
+  if (deleted.ok) {
+    return Accepted(Tr("已处理举报", "Reports resolved", lang),
+                    ReportsListView(host, lang, ""));
+  }
 
-  // The host turns an empty 204 body into {"error":{"code":"invalid_json"}},
-  // so a successful delete can look like a failure. Read the post back and
-  // use the remaining flags as the source of truth.
+  // Hosts before 0.6.6 turn an empty 204 body into
+  // {"error":{"code":"invalid_json"}}, so a successful delete can look like a
+  // failure. Read the post back and use the remaining flags as the source of
+  // truth.
   const Response check =
       Request(host, "GET", "/api/posts/" + item + "?include=flags", lang);
   const int remaining = check.ok ? CountFlagsForPost(check.value, item) : -1;
   if (remaining > 0) {
-    return Rejected(deleted.ok
-                        ? Tr("举报仍然存在，可能没有处理权限",
-                             "The reports are still there; the account may "
-                             "lack permission",
-                             lang)
-                        : deleted.message);
+    return Rejected(Tr("举报仍然存在，可能没有处理权限",
+                       "The reports are still there; the account may lack "
+                       "permission",
+                       lang));
   }
-  if (remaining < 0 && !deleted.ok) return Rejected(deleted.message);
+  if (remaining < 0) return Rejected(deleted.message);
 
   return Accepted(Tr("已处理举报", "Reports resolved", lang),
                   ReportsListView(host, lang, ""));
