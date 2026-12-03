@@ -1,3 +1,10 @@
+spark-client-plugins (0.3.2) trixie; urgency=medium
+
+  * 发布包改名：合并用的全量归档从 *_all.tar.gz 改为 *_apt-repo.tar.gz，
+    与客户端命名一致；内容不变（仍只含 Debian 包与源码，供 reprepro 导入）。
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Thu, 03 Dec 2026 20:50:00 +0800
+
 spark-client-plugins (0.3.1) trixie; urgency=medium
 
   * manage-forum：宿主 0.6.6 起把空的 204 响应视为成功，处理举报后不再
