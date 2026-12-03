@@ -1,42 +1,26 @@
-spark-client-plugins (0.2.4) trixie; urgency=medium
+spark-client-plugins (0.3.0) trixie; urgency=medium
 
-  * forum 扩展增加“论坛通知”页：读取主站通知中心
-    （GET /api/v2/notices.json?scope=center），只显示 Flarum 桥接导入的
-    event=forum.flag 举报通知，列表带未读徽标/时间/正文摘要，详情提供
-    被举报讨论的“打开链接”入口。数据走宿主 “api” 服务，需要主站账号；
-    不解析 Flarum 个人通知的 content，也不做举报处理动作。
-  * docs/forum-gaps.md 区分“主站桥接举报通知”和“Flarum 个人通知”：后者
-    仍按 contentType 逐类型渲染，暂未接入。
+  * home：最新新闻请求带 active=true，主页不再把停用新闻当成最新内容；
+    新闻行优先用索引里的 url；公告显示个人/受众与生效时间。
+  * home：新增“个人通知”页，读取通知中心的 scope=center（未读数、分页），
+    支持全部已读和单条 dismiss；原“公告”页保持只读。写动作由宿主代理
+    带用户令牌，未登录时给出登录提示。
+  * news：列表增加关键词过滤，转发为 /api/v2/{lang}/news.json 的 q。
+  * platform：列表增加搜索框，直接使用 platform.json 的 q 参数。
+  * contact：联系页接入公开的 search.json?kind=contact；成员资料补充
+    PGP 公钥创建时间。
+  * search：请求固定带 snippet=true，列表显示命中上下文；新增“搜索范围”
+    设置（all / news / contact / platform），标题显示范围与命中总数。
+  * forum：新增“私信”页（FoF Byōbu，filter[q]=is:private）和“论坛通知”
+    页（主站通知中心里 event=forum.flag 的举报通知）；未登录时给提示。
+  * manage-news：接入 news/batch 批量写和 home-news/reorder 置顶重排；
+    删除与批量操作要求二次确认，结果回显 opId / version / changed。
+  * manage-forum：新增“举报队列”页，处理前要求再次输入帖子编号，并用
+    一次回读确认举报已消失；包依赖改为 spark-plugin-abi-2。
+  * 全部改动只做 JSON → 视图文档转换，没有新增扩展包，也没有新的宿主
+    权限；服务端接口与字段已对照本机 Service-Newsite 0.10.0 复核。
 
- -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Thu, 03 Dec 2026 10:00:00 +0800
-
-spark-client-plugins (0.2.3) trixie; urgency=medium
-
-  * forum 扩展增加“私信”页：读取 FoF Byōbu 的私密讨论
-    （GET /api/discussions?filter[q]=is:private），列表显示参与者数，详情与
-    回复复用主题页；未登录论坛时返回登录提示。新建私信需要先选收件人，
-    暂未实现。
-  * 论坛列表和详情识别 isPrivateDiscussion，私信条目带“私信”徽标，详情
-    显示类型与参与者数；不改变视图结构，不新增扩展包。
-  * 新增 docs/forum-gaps.md：记录已接入项、已装未接项的原因，以及点赞 /
-    举报 / 编辑等逐帖操作需要的宿主能力。
-
- -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 20:00:00 +0800
-
-spark-client-plugins (0.2.3) trixie; urgency=medium
-
-  * news 扩展的列表增加关键词过滤：视图带一个搜索输入框，用户输入后
-    以 params.q 回传，插件转发为 /api/v2/{lang}/news.json 的 q 参数。
-    服务端本来就支持该参数，只是此前没有页面接上；空关键词仍显示全部
-    新闻，分页游标照旧。只改视图和请求拼装，没有新增包或写操作。
-  * search 扩展用上新版站点的两个搜索参数：请求固定带 snippet=true，
-    列表副标题显示命中上下文（多行折叠成一行）；新增“搜索范围”设置
-    （all / news / contact / platform），对应接口的 kind 参数，标题显示
-    当前范围与命中总数。视图文档结构不变，只是结果行多了 badge。
-  * 成员搜索仍然只在 contact 的“成员”页：user-search.json 需要登录，
-    search 页只搜公开内容。
-
- -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 23:23:34 +0800
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Thu, 03 Dec 2026 12:00:00 +0800
 
 spark-client-plugins (0.2.2) trixie; urgency=medium
 
@@ -47,17 +31,8 @@ spark-client-plugins (0.2.2) trixie; urgency=medium
     （/api/v2/{lang}/user-search.json）、只读资料
     （/api/v2/{lang}/user/<name>.json），资料里的 PGP 公钥交给宿主
     import_pgp。成员和联系人都是人，共用同一个包和同一把账号令牌。
-  * contact 页增加联系人搜索（公开的 search.json?kind=contact），成员资料
-    补充 PGP 公钥创建时间。
   * 两个新页面都只做 JSON → 视图文档的转换，各自带单元测试；搜索需要登录，
     未登录时返回提示而不是空列表。
-  * platform 扩展列表增加搜索框：直接使用 /api/v2/{lang}/platform.json 的
-    q 参数做模糊匹配，不另建索引；翻页时宿主随 params 回传搜索词，列表
-    沿用当前搜索。
-  * manage-forum 增加“举报队列”页：GET /api/flags 列出当前账号可见的
-    举报，详情读取被举报帖子和举报理由；处理时要求再次输入帖子编号，再删除
-    该帖的举报标记（DELETE /api/posts/{id}/flags），并用一次 GET 确认举报
-    已消失。页面依赖 ABI 2，包依赖改为 spark-plugin-abi-2。
 
  -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 10:20:00 +0800
 

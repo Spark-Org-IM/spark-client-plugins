@@ -73,9 +73,9 @@
 | `GET /api/v2/admin/notices.json`、`/admin/notices/*` | `settings.manage` | 没有扩展；通知发布是站点管理动作 |
 
 `manage-news` 已接单条 save/delete、`batch`（1–100 项、单事务）和
-home-news 的 add/remove/reorder。单条写入的 `If-Match` 乐观锁暂时不可用：
-宿主代理只有 method/path/body，没有 header 参数，插件无法发送 `If-Match`。
-要接需要在 ABI 增加 header 或等价的 `if_match` 参数；在此之前单条保存和
+home-news 的 add/remove/reorder。宿主从 0.6.6 起提供带 header 的请求代理
+（`request_with_headers` / SDK `Host::Request(..., headers)`），可以发送
+`If-Match`；但保存表单还没有“版本”输入，插件暂时没接乐观锁，单条保存和
 删除仍是「最后写入者获胜」。批量端点本身不接受 `If-Match`，不需要这一项。
 
 ## 4. 站点管理接口 → 不属于扩展
@@ -112,7 +112,7 @@ home-news 的 add/remove/reorder。单条写入的 `If-Match` 乐观锁暂时不
 | 主题列表 / 详情 / 发帖 / 回复 | `GET/POST /api/discussions`、`/api/posts` | `forum` 扩展 |
 | 置顶 / 锁定 / 隐藏 | `PATCH /api/discussions/{id}` | `manage-forum` 动作 |
 | 删除主题 | `DELETE /api/discussions/{id}` | `manage-forum` 动作 |
-| 举报队列 | `GET /api/flags` | `manage-forum` 页面（0.2.2+） |
+| 举报队列 | `GET /api/flags` | `manage-forum` 页面（0.3.0+） |
 | 举报详情 | `GET /api/posts/{id}?include=flags,flags.user,user,discussion` | 同上 |
 | 处理举报（删除该帖全部举报标记） | `DELETE /api/posts/{id}/flags` | 同上，需输入帖子编号确认 |
 | 编辑 / 删除单个帖子 | `PATCH/DELETE /api/posts/{id}` | 未接：`forum` 扩展只读，`manage-forum` 只删主题 |
@@ -121,10 +121,9 @@ home-news 的 add/remove/reorder。单条写入的 `If-Match` 乐观锁暂时不
 | 审核队列 | 取决于 `flarum-approval` 的过滤端点 | 未接：实测未确认列表端点 |
 | 标签管理 | `/api/tags` | 未接：创建/修改标签是论坛后台配置 |
 
-`DELETE /api/posts/{id}/flags` 返回 204 空 body；宿主目前把空 body 当成
-`invalid_json` 错误。`manage-forum` 因此不直接相信 DELETE 的返回，而是再
-读一次帖子的 `flags` 关系，以“举报是否还存在”判断成功与否。其他依赖
-204 的删除动作（例如删除主题）仍会在成功时显示失败，宿主修复后再简化。
+`DELETE /api/posts/{id}/flags` 返回 204 空 body。宿主 0.6.6 起把空 body
+当作成功（返回 `{}`），不再报 `invalid_json`；`manage-forum` 为了兼容旧宿主
+仍会回读帖子的 `flags` 关系，以“举报是否还存在”判断成功与否。
 
 2026-12-03 用开发论坛实测（Service-Newsite 0.10.0 的桥接也读同一端点）：
 

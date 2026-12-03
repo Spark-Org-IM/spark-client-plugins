@@ -53,7 +53,7 @@ ABI 2（`pages_json` / `view_json` / `submit_json`），所以包依赖
 “论坛通知”页读取主站通知中心 `GET /api/v2/notices.json?scope=center`，
 只显示 Flarum 桥接导入的 `event=forum.flag` 举报通知（标题/正文/时间/外链），
 详情里有“打开链接”入口直达被举报的讨论。它需要主站账号，未登录时给出提示；
-普通站点公告仍留在 home 扩展的“通知”页。论坛能力与扩展的完整对照见
+普通站点公告仍留在 home 扩展的“公告”页；登录后的个人通知在“个人通知”页。论坛能力与扩展的完整对照见
 [`docs/forum-gaps.md`](docs/forum-gaps.md)。
 
 扩展还能声明另外几类接口（详见主项目 `dev-docs/PLUGINS.md`）：
