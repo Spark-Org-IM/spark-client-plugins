@@ -29,7 +29,7 @@
 | `plugins/platform` | `platform` | 平台页面：列表、搜索、详情、打开外链 | 无（复用主站 API） |
 | `plugins/contact` | `contact`、`members` | 联系页 + 成员页：联系人名单/搜索、详情、成员搜索/资料、PGP 公钥导入 | 成员搜索需登录 Spark ORG 账号 |
 | `plugins/news` | `news` | 新闻页面：列表（关键词过滤）、详情、HTML 转纯文本 | 无（只读；编辑用 `manage-news`） |
-| `plugins/search` | `search` | 搜索页面：关键词输入、跨类别结果 | 无（复用主站 API） |
+| `plugins/search` | `search` | 搜索页面：关键词输入、命中上下文摘要、跨类别结果（可限定一类） | 无（复用主站 API） |
 | `plugins/home` | `home`、`notices`、`my-notices` | 主页 + 公告页 + 个人通知：站点名、置顶/最新新闻、站内公告、未读数与已读操作 | 公告只读；个人通知需登录 Spark ORG 账号 |
 
 新版站点每个接口归谁用、为什么没有对应的扩展页面，见

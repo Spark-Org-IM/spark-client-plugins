@@ -22,18 +22,48 @@ std::string KindLabel(const std::string& kind, const std::string& lang) {
   return kind;
 }
 
-std::string Subtitle(const std::string& kind, const nlohmann::json& entry,
-                     const std::string& lang) {
-  std::string subtitle;
-  if (kind == "news") {
-    subtitle = FormatDateField(entry);
-  } else if (kind == "contact") {
-    subtitle = entry.value("title", std::string{});
-  } else if (kind == "platform") {
-    subtitle = entry.value("desc", std::string{});
+// List rows are single-line: turn the server's multi-line snippet into one
+// line so a stray newline cannot break the TUI layout.
+std::string Flatten(const std::string& text) {
+  std::string out;
+  bool pending_space = false;
+  for (const char c : text) {
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+      pending_space = !out.empty();
+      continue;
+    }
+    if (pending_space) {
+      out.push_back(' ');
+      pending_space = false;
+    }
+    out.push_back(c);
   }
-  const std::string label = KindLabel(kind, lang);
-  return subtitle.empty() ? label : label + " · " + subtitle;
+  return out;
+}
+
+// With `snippet=true` the server sends the matched context; that explains why
+// a row matched and is more useful than the per-kind metadata. The kind itself
+// is rendered as the row badge.
+std::string Subtitle(const std::string& kind, const nlohmann::json& entry) {
+  const std::string snippet = Flatten(entry.value("snippet", std::string{}));
+  if (!snippet.empty()) return snippet;
+  if (kind == "news") return FormatDateField(entry);
+  if (kind == "contact") return entry.value("title", std::string{});
+  if (kind == "platform") return entry.value("desc", std::string{});
+  return {};
+}
+
+// The server echoes the searched categories in `kinds`; a single value means
+// the search is scoped to that category (the `kind` setting).
+std::string ScopeLabel(const nlohmann::json& page, const std::string& lang) {
+  if (!page.is_object() || !page.contains("kinds") ||
+      !page.at("kinds").is_array() || page.at("kinds").size() != 1 ||
+      !page.at("kinds").at(0).is_string()) {
+    return {};
+  }
+  const std::string kind = page.at("kinds").at(0).get<std::string>();
+  if (kind != "news" && kind != "contact" && kind != "platform") return {};
+  return KindLabel(kind, lang);
 }
 
 }  // namespace
@@ -67,16 +97,30 @@ nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
         nlohmann::json item = {
             {"id", std::string(kind) + ":" + slug},
             {"title", entry.value("title", entry.value("name", slug))},
-            {"subtitle", Subtitle(kind, entry, lang)},
+            {"subtitle", Subtitle(kind, entry)},
+            {"badge", KindLabel(kind, lang)},
         };
         items.push_back(std::move(item));
       }
     }
   }
 
+  // "Search · News · 7 results": the scope comes from the server's `kinds`
+  // echo, the count from its `total`.
+  std::string title = Tr("搜索", "Search", lang);
+  const std::string scope = ScopeLabel(page, lang);
+  if (!scope.empty()) title += " · " + scope;
+  if (page.is_object() && page.contains("total") &&
+      page.at("total").is_number_integer()) {
+    const int total = page.at("total").get<int>();
+    title += " · " + std::to_string(total) + " " +
+             (total == 1 ? Tr("条结果", "result", lang)
+                         : Tr("条结果", "results", lang));
+  }
+
   nlohmann::json view = {
       {"type", "list"},
-      {"title", Tr("搜索", "Search", lang)},
+      {"title", std::move(title)},
       {"input", std::move(input)},
       {"items", std::move(items)},
   };

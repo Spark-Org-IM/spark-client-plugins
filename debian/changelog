@@ -4,8 +4,14 @@ spark-client-plugins (0.2.3) trixie; urgency=medium
     以 params.q 回传，插件转发为 /api/v2/{lang}/news.json 的 q 参数。
     服务端本来就支持该参数，只是此前没有页面接上；空关键词仍显示全部
     新闻，分页游标照旧。只改视图和请求拼装，没有新增包或写操作。
+  * search 扩展用上新版站点的两个搜索参数：请求固定带 snippet=true，
+    列表副标题显示命中上下文（多行折叠成一行）；新增“搜索范围”设置
+    （all / news / contact / platform），对应接口的 kind 参数，标题显示
+    当前范围与命中总数。视图文档结构不变，只是结果行多了 badge。
+  * 成员搜索仍然只在 contact 的“成员”页：user-search.json 需要登录，
+    search 页只搜公开内容。
 
- -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 23:20:00 +0800
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 23:23:34 +0800
 
 spark-client-plugins (0.2.2) trixie; urgency=medium
 

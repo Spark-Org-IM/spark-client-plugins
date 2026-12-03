@@ -8,7 +8,8 @@ namespace spark::search_ext {
 
 // Renders /api/v2/{lang}/search.json. Results are flattened into one list
 // (news, contact, platform) and each item id is "kind:slug", so opening a
-// result can dispatch to the matching detail renderer.
+// result can dispatch to the matching detail renderer. The kind becomes the
+// row badge; the snippet (when the request asked for one) becomes the subtitle.
 nlohmann::json ErrorView(const std::string& message);
 nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
                         const std::string& query);
