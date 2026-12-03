@@ -12,7 +12,7 @@
 | 接口 | 内容 | 用它的扩展 / 页面 |
 | --- | --- | --- |
 | `GET /api/v2/site.json` | 站点名、语言、端点表 | `home`：主页标题 |
-| `GET /api/v2/{lang}/news.json` | 新闻索引（`slug` / `date` / `title` / `url` / `priority` / `active`，分页） | `news` 列表；`home` 的“最新新闻” |
+| `GET /api/v2/{lang}/news.json` | 新闻索引（`slug` / `date` / `title` / `url` / `priority` / `active`，分页，`q` 关键词过滤） | `news` 列表；`home` 的“最新新闻” |
 | `GET /api/v2/{lang}/news/{slug}.json` | 新闻全量（HTML 正文、地点、图片） | `news` 详情；`home` 详情；`search` 结果 |
 | `GET /api/v2/home-news.json` | 首页新闻清单（`max` / `picks` / `items`） | `home` 的“置顶” |
 | `GET /api/v2/notices.json` | 当前访客可见的站内公告 | `home` 的“通知”页 |

@@ -1,3 +1,12 @@
+spark-client-plugins (0.2.3) trixie; urgency=medium
+
+  * news 扩展的列表增加关键词过滤：视图带一个搜索输入框，用户输入后
+    以 params.q 回传，插件转发为 /api/v2/{lang}/news.json 的 q 参数。
+    服务端本来就支持该参数，只是此前没有页面接上；空关键词仍显示全部
+    新闻，分页游标照旧。只改视图和请求拼装，没有新增包或写操作。
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 23:20:00 +0800
+
 spark-client-plugins (0.2.2) trixie; urgency=medium
 
   * home 扩展增加“通知”页：新版站点用 /api/v2/notices.json 发布站内公告，
