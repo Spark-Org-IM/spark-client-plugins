@@ -149,11 +149,11 @@ int main(int argc, char** argv) {
     const json actions =
         TakeJson(module.api, module.api->actions_json(module.instance));
     int fields = 0;
-    if (!HasAction(actions, "save-news", &fields) || fields != 2) {
-      return Fail("save-news must declare two fields");
+    if (!HasAction(actions, "save-news", &fields) || fields != 3) {
+      return Fail("save-news must declare slug, body and version");
     }
-    if (!HasAction(actions, "delete-news", &fields) || fields != 2) {
-      return Fail("delete-news must declare slug and confirmation");
+    if (!HasAction(actions, "delete-news", &fields) || fields != 3) {
+      return Fail("delete-news must declare slug, confirmation and version");
     }
     if (!HasAction(actions, "batch-news", &fields) || fields != 2) {
       return Fail("batch-news must declare operations and confirmation");
@@ -182,6 +182,18 @@ int main(int argc, char** argv) {
             R"({"operations":"[{\"op\":\"delete\",\"slug\":\"hello\"}]"})");
     if (!batch_missing.is_object() || batch_missing.value("ok", true)) {
       return Fail("batch-news ran without a confirmation");
+    }
+
+    // The optional If-Match version is validated before touching the server.
+    const json bad_version =
+        run("save-news", R"({"slug":"hello","json":"{}","version":"v3"})");
+    if (!bad_version.is_object() || bad_version.value("ok", true)) {
+      return Fail("save-news accepted a non-numeric version");
+    }
+    const json bad_star_version = run(
+        "delete-news", R"({"slug":"hello","confirm":"hello","version":"1 2"})");
+    if (!bad_star_version.is_object() || bad_star_version.value("ok", true)) {
+      return Fail("delete-news accepted a malformed version");
     }
 
     // Batch and reorder validate their input before touching the server.

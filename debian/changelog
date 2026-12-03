@@ -1,3 +1,12 @@
+spark-client-plugins (0.3.1) trixie; urgency=medium
+
+  * manage-news：保存与删除表单增加可选的“版本”字段，填写后转发为
+    If-Match；期间有人改过时服务端返回 412，插件回显当前版本并提示重新
+    读取，不再静默覆盖。留空仍是最后写入者获胜；旧宿主不支持请求头时
+    自动退化。批量端点不接受 If-Match，保持不变。
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Thu, 03 Dec 2026 15:00:00 +0800
+
 spark-client-plugins (0.3.0) trixie; urgency=medium
 
   * home：最新新闻请求带 active=true，主页不再把停用新闻当成最新内容；

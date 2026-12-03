@@ -75,8 +75,9 @@
 `manage-news` 已接单条 save/delete、`batch`（1–100 项、单事务）和
 home-news 的 add/remove/reorder。宿主从 0.6.6 起提供带 header 的请求代理
 （`request_with_headers` / SDK `Host::Request(..., headers)`），可以发送
-`If-Match`；但保存表单还没有“版本”输入，插件暂时没接乐观锁，单条保存和
-删除仍是「最后写入者获胜」。批量端点本身不接受 `If-Match`，不需要这一项。
+`If-Match`；manage-news 的保存与删除表单已增加可选的“版本”字段，填写
+后即带 `If-Match`，412 时回显当前版本。留空仍是「最后写入者获胜」；批量
+端点本身不接受 `If-Match`，没有这一项。
 
 ## 4. 站点管理接口 → 不属于扩展
 

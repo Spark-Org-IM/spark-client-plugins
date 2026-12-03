@@ -4,6 +4,7 @@
 // sees the account token and does not link spark_core or any UI toolkit.
 #include <cctype>
 #include <cstddef>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -61,7 +62,7 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
 
   std::string Id() const override { return "manage-news"; }
   std::string Name() const override { return "新闻管理"; }
-  std::string Version() const override { return "0.2.0"; }
+  std::string Version() const override { return "0.2.1"; }
 
   std::string ActionsJson() const override {
     json actions = json::array();
@@ -69,8 +70,14 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
         {"id", "save-news"},
         {"title", T("保存新闻", "Save news")},
         {"description",
-         T("按 slug 创建或更新一条新闻，正文使用 JSON 对象。",
-           "Create or update a news item by slug; the body is a JSON object.")},
+         T("按 slug 创建或更新一条新闻，正文使用 JSON 对象。填写“版本”会带 "
+           "If-Match，期间有人改过则 412 拒绝而不是覆盖；“*”表示条目必须已存"
+           "在。旧宿主不支持请求头时自动退化为最后写入者获胜。",
+           "Create or update a news item by slug; the body is a JSON object. "
+           "A version sends If-Match, so a concurrent edit answers 412 "
+           "instead of being overwritten; \"*\" requires the item to exist. "
+           "An older host without header support falls back to last writer "
+           "wins.")},
         {"scopes", {"news.edit"}},
         {"fields",
          json::array({
@@ -81,16 +88,22 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
               {"type", "multiline"},
               {"required", true},
               {"initial", "{}"}},
+             {{"key", "version"},
+              {"label", T("版本（可选，乐观锁）",
+                          "Version (optional, optimistic lock)")},
+              {"type", "text"}},
          })},
     });
     actions.push_back({
         {"id", "delete-news"},
         {"title", T("删除新闻", "Delete news")},
         {"description",
-         T("删除指定 slug 的新闻；需要再次输入 slug 确认。历史保留，可在站点后台恢复。",
+         T("删除指定 slug 的新闻；需要再次输入 slug 确认。历史保留，可在站点后台恢复。"
+           "填写“版本”会带 If-Match，期间有人改过则拒绝删除。",
            "Delete the news item with this slug; type the slug again to "
            "confirm. History is kept and can be restored from the site "
-           "admin.")},
+           "admin. A version sends If-Match, so a concurrent edit makes the "
+           "delete fail instead of removing the new content.")},
         {"scopes", {"news.edit"}},
         {"fields",
          json::array({
@@ -100,6 +113,10 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
               {"label", T("确认：再次输入 slug", "Confirm: type the slug again")},
               {"type", "text"},
               {"required", true}},
+             {{"key", "version"},
+              {"label", T("版本（可选，乐观锁）",
+                          "Version (optional, optimistic lock)")},
+              {"type", "text"}},
          })},
     });
     actions.push_back({
@@ -218,9 +235,11 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
 
     json body;
     std::string error;
-    if (!Decode(host().ApiRequest(
-                    "POST", "/api/v2/news/save",
-                    json{{"slug", slug}, {"data", data}}.dump()),
+    std::map<std::string, std::string> headers;
+    if (!ConditionalHeaders(values, &headers, &error)) return Fail(error);
+    if (!Decode(host().Request("api", "POST", "/api/v2/news/save",
+                               json{{"slug", slug}, {"data", data}}.dump(),
+                               headers),
                 &body, &error)) {
       return Fail(error);
     }
@@ -255,8 +274,11 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
 
     json body;
     std::string error;
-    if (!Decode(host().ApiRequest("POST", "/api/v2/news/" + slug + "/delete",
-                                  "{}"),
+    std::map<std::string, std::string> headers;
+    if (!ConditionalHeaders(values, &headers, &error)) return Fail(error);
+    if (!Decode(host().Request("api", "POST",
+                               "/api/v2/news/" + slug + "/delete", "{}",
+                               headers),
                 &body, &error)) {
       return Fail(error);
     }
@@ -461,6 +483,34 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
     return true;
   }
 
+  // Builds the If-Match header from the optional "version" field. Empty means
+  // "no precondition"; "*" means "the row must already exist". An older host
+  // without request-header support drops the header, so the write degrades to
+  // last writer wins instead of failing.
+  bool ConditionalHeaders(const json& values,
+                          std::map<std::string, std::string>* headers,
+                          std::string* error) const {
+    const std::string version =
+        plugin_common::Trim(TextField(values, "version"));
+    if (version.empty()) return true;
+    bool valid = true;
+    if (version != "*") {
+      for (const char c : version) {
+        if (c < '0' || c > '9') {
+          valid = false;
+          break;
+        }
+      }
+    }
+    if (!valid) {
+      *error = T("版本须为 * 或一个数字修订号",
+                 "Version must be \"*\" or a numeric revision");
+      return false;
+    }
+    (*headers)["If-Match"] = version;
+    return true;
+  }
+
   bool Decode(const std::string& response, json* parsed,
               std::string* error) const {
     const json value = json::parse(response, nullptr, false);
@@ -475,6 +525,14 @@ class NewsAdminPlugin : public spark::plugin::Plugin {
       if (error_value.is_object()) {
         message = TextField(error_value, "message");
         if (message.empty()) message = TextField(error_value, "code");
+        if (TextField(error_value, "code") == "precondition_failed" &&
+            error_value.contains("current_version") &&
+            error_value.at("current_version").is_number()) {
+          message += T("（当前版本 ", " (current version ");
+          message += error_value.at("current_version").dump();
+          message += T("，请重新读取后再写）",
+                       "; read the item again before writing)");
+        }
       } else if (error_value.is_string()) {
         message = error_value.get<std::string>();
       }
