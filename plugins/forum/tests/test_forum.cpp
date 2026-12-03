@@ -71,7 +71,10 @@ int main() {
             "lastPostedAt": "2026-06-20T09:07:00+00:00",
             "isApproved": true,
             "isSticky": true,
-            "isLocked": true
+            "isLocked": true,
+            "participantCount": 2,
+            "isPrivateDiscussion": true,
+            "canReply": true
           },
           "relationships": {
             "user": {"data": {"type": "users", "id": "2"}},
@@ -118,6 +121,11 @@ int main() {
     CHECK(page.items[0].canDelete);
     CHECK(page.items[1].sticky);
     CHECK(page.items[1].locked);
+    CHECK(!page.items[0].privateDiscussion);
+    CHECK(!page.items[0].canReply);
+    CHECK(page.items[1].privateDiscussion);
+    CHECK(page.items[1].canReply);
+    CHECK(page.items[1].participantCount == 2);
     CHECK(FormatForumDate(page.items[0].lastPostedAt) == "2026-10-08 09:30");
 
     const auto thread_json = nlohmann::json::parse(R"({
@@ -207,6 +215,55 @@ int main() {
     })"));
     CHECK(user.id == "2");
     CHECK(ForumDisplayName(user) == "Jianyin Li");
+  }
+
+  // Main-site notification centre (forum bridge rows) ----------------------
+  {
+    const auto center = nlohmann::json::parse(R"({
+      "notices": [
+        {
+          "id": 7,
+          "title": "论坛：有内容被举报",
+          "body": "讨论：新站点\n举报人：Jianyin Li\nhttps://forum.example/d/11",
+          "level": "warn",
+          "event": "forum.flag",
+          "link": "https://forum.example/d/11",
+          "target": "user",
+          "user": 2,
+          "active": true,
+          "createdAt": "2026-12-03T10:00:00+00:00",
+          "read": false
+        },
+        {
+          "id": 6,
+          "title": "维护通知",
+          "body": "今晚维护",
+          "level": "info",
+          "event": "notice.publish",
+          "link": "",
+          "read": true
+        }
+      ],
+      "unread": 1,
+      "hasMore": true,
+      "limit": 20,
+      "offset": 0
+    })");
+
+    const ForumNoticePage alerts = ParseForumNotices(center);
+    CHECK(alerts.items.size() == 2);
+    CHECK(alerts.items[0].id == "7");
+    CHECK(alerts.items[0].event == "forum.flag");
+    CHECK(alerts.items[0].level == "warn");
+    CHECK(!alerts.items[0].read);
+    CHECK(alerts.items[0].link == "https://forum.example/d/11");
+    CHECK(alerts.items[0].createdAt == "2026-12-03T10:00:00+00:00");
+    CHECK(alerts.items[1].event == "notice.publish");
+    CHECK(alerts.items[1].read);
+    CHECK(alerts.unread == 1);
+    CHECK(alerts.hasMore);
+    CHECK(alerts.limit == 20);
+    CHECK(alerts.offset == 0);
   }
 
   // Text helpers the extension carries instead of linking spark_core --------

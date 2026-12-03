@@ -44,6 +44,20 @@ struct Result {
 // the URL cannot be parsed.
 std::string OriginFromUrl(const std::string& baseUrl);
 
+// Reads the main site's notification centre through the host's "api" service
+// (not the forum). The forum bridge turns reports into event=forum.flag rows,
+// so this is the supported way to list them without reconstructing Flarum's
+// per-type notification `content`.
+Result<ForumNoticePage> FetchNoticeCenter(const plugin::Host& host, int limit,
+                                          int offset);
+
+// True when the main site answers /me.json, i.e. the client holds a session or
+// personal token. The forum module declares the forum as its host server, so
+// the module-level auth status cannot speak for the main site; this probe can.
+// The notification centre is anonymous-friendly (it returns public broadcasts
+// instead of 401), so an empty forum-alert list would otherwise be ambiguous.
+bool MainSiteSignedIn(const plugin::Host& host);
+
 // Read-only Flarum client plus the username/password token exchange.
 //
 // Every request goes through `Host::Request("forum", ...)`, so the user's
@@ -55,6 +69,11 @@ class ForumClient {
 
   // First page when `next` is empty; otherwise follows links.next.
   Result<ForumPage> Discussions(int limit = 20, const std::string& next = {});
+  // Private discussions created through fof/byobu. They live in the regular
+  // discussion list and are found with the `is:private` search gambit; the
+  // server scopes the result to the signed-in user.
+  Result<ForumPage> PrivateDiscussions(int limit = 20,
+                                       const std::string& next = {});
   Result<ForumThread> Discussion(const std::string& id);
   Result<ForumUser> User(const std::string& id);
   Result<std::vector<ForumTag>> Tags();
@@ -89,6 +108,11 @@ class ForumClient {
 
   Result<nlohmann::json> GetJson(const std::string& path,
                                  const Query& query = {});
+  // Shared discussion-list loader. `filters` is empty for the public list and
+  // carries the byobu gambit for private discussions; pagination cursors from
+  // links.next already include it, so filters only apply to the first page.
+  Result<ForumPage> DiscussionPage(int limit, const std::string& next,
+                                   const Query& filters);
   Result<nlohmann::json> PostJson(const std::string& path,
                                   const nlohmann::json& body);
   Result<nlohmann::json> PatchJson(const std::string& path,
