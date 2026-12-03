@@ -186,11 +186,11 @@ jobs:
           test -n "$version"
           folder="spark-client-plugins-${version}"
 
-          # 1. Everything that belongs to the release, grouped by extension:
-          #    extensions/<id>/ and plugins/<id>/ hold the .deb for every
-          #    architecture, so installing one extension only needs its own
-          #    directory.  rpp-release-tool scans these subdirectories (default
-          #    depth 3) and publishes the single spark-client-plugins source.
+          # 1. The apt-repo bundle, grouped by extension: extensions/<id>/
+          #    and plugins/<id>/ hold the .deb for every architecture, so
+          #    installing one extension only needs its own directory.
+          #    rpp-release-tool scans these subdirectories (default depth 3)
+          #    and publishes the single spark-client-plugins source.
           root="dist/${folder}"
           mkdir -p "$root/source" "$root/modules/amd64" "$root/modules/arm64"
           cp source/* "$root/source/"
@@ -221,7 +221,7 @@ jobs:
               | xargs -r sha256sum > SHA256SUMS
           )
           tar -C dist -czf \
-            "dist/spark-client-plugins_${version}_all.tar.gz" "${folder}"
+            "dist/spark-client-plugins_${version}_apt-repo.tar.gz" "${folder}"
 
           # 2./3. Per-architecture shared objects.
           for arch in amd64 arm64; do
@@ -234,7 +234,7 @@ jobs:
           done
 
           ls -l dist/*.tar.gz
-          tar -tzf "dist/spark-client-plugins_${version}_all.tar.gz"
+          tar -tzf "dist/spark-client-plugins_${version}_apt-repo.tar.gz"
 
       - name: Publish the release
         env:

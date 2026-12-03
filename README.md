@@ -111,16 +111,16 @@ packaging/build-source.sh
 # 从源码构建
 sudo apt install ./sparkapp-extension-forum_*.deb
 
-# 从 Release 的 all 包（每个扩展一个目录）
+# 从 Release 的 apt-repo 包（每个扩展一个目录）
 arch=$(dpkg --print-architecture)
-tar -xzf spark-client-plugins_<version>_all.tar.gz
+tar -xzf spark-client-plugins_<version>_apt-repo.tar.gz
 sudo apt install ./spark-client-plugins-<version>/extensions/forum/*_${arch}.deb
 # 全部扩展 + 管理插件
 sudo apt install ./spark-client-plugins-<version>/extensions/*/*_${arch}.deb \
                  ./spark-client-plugins-<version>/plugins/*/*_${arch}.deb
 ```
 
-`all` 包的目录结构（`<id>` 就是扩展 / 插件 id）：
+`apt-repo` 包的目录结构（`<id>` 就是扩展 / 插件 id）：
 
 ```text
 spark-client-plugins-<version>/
@@ -169,7 +169,7 @@ cp build/spark-manage-news.so build/spark-manage-forum.so \
   发布 **3 个** tar 并发布为 `v<version>`：
   - `spark-client-plugins_<version>_linux-amd64.tar.gz`：amd64 `.so`
   - `spark-client-plugins_<version>_linux-arm64.tar.gz`：arm64 `.so`
-  - `spark-client-plugins_<version>_all.tar.gz`：所有发布文件，按扩展分组：
+  - `spark-client-plugins_<version>_apt-repo.tar.gz`：所有发布文件，按扩展分组：
     `extensions/<id>/` 和 `plugins/<id>/` 下是各架构 `.deb`，`source/` 是
     源码包与 `.buildinfo`，`modules/<arch>/` 是 `.so`，另有文档和
     `SHA256SUMS`。`rpp-release-tool` 默认向下扫描 3 级，可直接指向解压目录
