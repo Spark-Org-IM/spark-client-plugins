@@ -26,16 +26,17 @@ std::string DateOf(const nlohmann::json& entry) {
 }
 
 nlohmann::json Item(const std::string& slug, const std::string& title,
-                    const std::string& subtitle, bool pinned,
-                    const std::string& lang) {
+                    const std::string& subtitle, const std::string& url,
+                    bool pinned, const std::string& lang) {
   nlohmann::json item = {
       {"id", "news:" + slug},
       {"title", title},
       {"subtitle", subtitle},
   };
   if (pinned) item["badge"] = Tr("置顶", "Pinned", lang);
-  const std::string url = "/news#news-" + slug;
-  item["url"] = url;
+  // The index rows carry the canonical link; older documents may omit it, so
+  // keep the site anchor as a fallback.
+  item["url"] = url.empty() ? "/news#news-" + slug : url;
   return item;
 }
 
@@ -60,7 +61,7 @@ nlohmann::json HomeView(const nlohmann::json& site, const nlohmann::json& picks,
       if (std::find(seen.begin(), seen.end(), slug) != seen.end()) continue;
       seen.push_back(slug);
       items.push_back(Item(slug, entry.value("title", slug), std::string{},
-                           true, lang));
+                           entry.value("url", std::string{}), true, lang));
     }
   }
 
@@ -73,7 +74,7 @@ nlohmann::json HomeView(const nlohmann::json& site, const nlohmann::json& picks,
       if (std::find(seen.begin(), seen.end(), slug) != seen.end()) continue;
       seen.push_back(slug);
       items.push_back(Item(slug, entry.value("title", slug), DateOf(entry),
-                           false, lang));
+                           entry.value("url", std::string{}), false, lang));
       if (items.size() >= kMaxItems) break;
     }
   }
