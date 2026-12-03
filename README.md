@@ -11,10 +11,16 @@
 | 目录 | id | 作用 | 所需权限 |
 | --- | --- | --- | --- |
 | `plugins/manage-news` | `manage-news` | 保存/删除/批量新闻，主页置顶增删与重排 | 令牌 scope `news.edit` |
-| `plugins/manage-forum` | `manage-forum` | 发布主题、回复、修改（置顶/锁定/隐藏）、删除主题 | 论坛账号自身的权限 |
+| `plugins/manage-forum` | `manage-forum` | 发布主题、回复、修改（置顶/锁定/隐藏）、删除主题；举报队列页面 | 论坛账号自身的权限 |
 
 `manage-forum` 不声明主站令牌 scope：它使用的是论坛账号，最终权限由论坛
 判断。插件只把 JSON 交给客户端代理，永远看不到令牌。
+
+`manage-forum` 除了动作，还通过 ABI 2 的页面接口提供一个“举报队列”页：
+列出当前账号可见的举报，详情显示被举报帖子与举报理由；处理时要求再次输入
+帖子编号确认，再删除该帖的举报标记。权限仍由 Flarum 判断，没有
+`discussion.viewFlags` 的账号只能看到自己的举报。这个页需要 ABI 2，所以
+`sparkapp-plugin-forum` 包依赖 `spark-plugin-abi-2`。
 
 ## 扩展
 

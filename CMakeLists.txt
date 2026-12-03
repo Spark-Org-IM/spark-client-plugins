@@ -60,8 +60,8 @@ target_include_directories(spark_plugin_json INTERFACE
 # ---------------------------------------------------------------------------
 # Plugins
 # ---------------------------------------------------------------------------
-function(spark_add_plugin target source)
-  add_library(${target} MODULE "${source}")
+function(spark_add_plugin target)
+  add_library(${target} MODULE ${ARGN})
   target_include_directories(${target} PRIVATE
     "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
@@ -96,7 +96,9 @@ function(spark_add_extension target output_name)
 endfunction()
 
 spark_add_plugin(spark-manage-news plugins/manage-news/manage_news.cpp)
-spark_add_plugin(spark-manage-forum plugins/manage-forum/manage_forum.cpp)
+spark_add_plugin(spark-manage-forum
+  plugins/manage-forum/manage_forum.cpp
+  plugins/manage-forum/moderation.cpp)
 
 spark_add_extension(spark-extension-forum sparkapp-extension-forum
   plugins/forum/plugin.cpp

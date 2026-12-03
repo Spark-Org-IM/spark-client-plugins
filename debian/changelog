@@ -54,6 +54,10 @@ spark-client-plugins (0.2.2) trixie; urgency=medium
   * platform 扩展列表增加搜索框：直接使用 /api/v2/{lang}/platform.json 的
     q 参数做模糊匹配，不另建索引；翻页时宿主随 params 回传搜索词，列表
     沿用当前搜索。
+  * manage-forum 增加“举报队列”页：GET /api/flags 列出当前账号可见的
+    举报，详情读取被举报帖子和举报理由；处理时要求再次输入帖子编号，再删除
+    该帖的举报标记（DELETE /api/posts/{id}/flags），并用一次 GET 确认举报
+    已消失。页面依赖 ABI 2，包依赖改为 spark-plugin-abi-2。
 
  -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 10:20:00 +0800
 

@@ -102,7 +102,53 @@ home-news 的 add/remove/reorder。单条写入的 `If-Match` 乐观锁暂时不
   `url` 打开网页，不在客户端内重复实现。
 - `/setting` 是账号与站点设置，归客户端的“我的/设置”，不做扩展页。
 
-## 6. 已知缺口（扩展侧）
+## 6. Flarum 论坛管理 → `manage-forum`
+
+论坛不走 `/api/v2`，两个 App 直连 Flarum JSON:API。读写都由客户端代理，
+扩展看不到论坛令牌。
+
+| 能力 | Flarum 端点 | 状态 |
+| --- | --- | --- |
+| 主题列表 / 详情 / 发帖 / 回复 | `GET/POST /api/discussions`、`/api/posts` | `forum` 扩展 |
+| 置顶 / 锁定 / 隐藏 | `PATCH /api/discussions/{id}` | `manage-forum` 动作 |
+| 删除主题 | `DELETE /api/discussions/{id}` | `manage-forum` 动作 |
+| 举报队列 | `GET /api/flags` | `manage-forum` 页面（0.2.2+） |
+| 举报详情 | `GET /api/posts/{id}?include=flags,flags.user,user,discussion` | 同上 |
+| 处理举报（删除该帖全部举报标记） | `DELETE /api/posts/{id}/flags` | 同上，需输入帖子编号确认 |
+| 编辑 / 删除单个帖子 | `PATCH/DELETE /api/posts/{id}` | 未接：`forum` 扩展只读，`manage-forum` 只删主题 |
+| 用户封禁列表 | `GET /api/users?filter[suspended]=1` | 未接：需要 `searchUsers` + `user.suspend`，默认仅管理员 |
+| 封禁 / 解封用户 | `PATCH /api/users/{id}` + `suspendedUntil` | 未接：高影响写操作，需要用户查找与二次确认 |
+| 审核队列 | 取决于 `flarum-approval` 的过滤端点 | 未接：实测未确认列表端点 |
+| 标签管理 | `/api/tags` | 未接：创建/修改标签是论坛后台配置 |
+
+`DELETE /api/posts/{id}/flags` 返回 204 空 body；宿主目前把空 body 当成
+`invalid_json` 错误。`manage-forum` 因此不直接相信 DELETE 的返回，而是再
+读一次帖子的 `flags` 关系，以“举报是否还存在”判断成功与否。其他依赖
+204 的删除动作（例如删除主题）仍会在成功时显示失败，宿主修复后再简化。
+
+2026-12-03 用开发论坛实测（Service-Newsite 0.10.0 的桥接也读同一端点）：
+
+- `GET /api/flags?include=user,post` 返回
+  `data: [{type:"flags", id, attributes:{type, reason, reasonDetail, createdAt},
+  relationships:{user, post}}]`；本论坛的 `type` 固定为 `"user"`。
+- `GET /api/flags` 的合法 include 只有 `user`、`post`、`post.user`、
+  `post.discussion`。加 `post.flags` 会被服务端以 400
+  `invalid_parameter` 拒绝；`manage-forum` 的列表因此不请求 `post.flags`。
+- 通过 flag 包含进来的 discussion 只带 `title` / `slug` / `isApproved`，
+  没有 `isPrivateDiscussion`；要判断被举报内容是否私信，需要另外
+  `GET /api/discussions/{id}`（详情页才做这一步）。
+- 错误信封是 `{"errors":[{"status":"404","code":"not_found"}]}`，没有
+  `detail` / `title`；宿主会包装成
+  `{"error":{"status","code","message"}}`，其中 `message` 可能是整段原始
+  JSON。`manage-forum` 因此优先按 `code` 给本地化提示，不把原始 JSON
+  展示给用户。
+- 帖子的 `contentPlain` 属性本论坛没有；`contentHtml` 与 `content` 都在。
+  `manage-forum` 用 `contentHtml` 转纯文本，不依赖 `contentPlain`。
+- 被举报私信的可见性由论坛权限
+  `user.viewPrivateDiscussionsWhenFlagged` 决定；`/api/flags` 只返回当前
+  账号能看到的内容，客户端不做额外过滤。
+
+## 7. 已知缺口（扩展侧）
 
 - 成员资料里的 `avatar` 只有相对路径，视图文档没有图片字段；等宿主提供
   头像/图片能力后再显示。
