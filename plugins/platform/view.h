@@ -11,7 +11,10 @@ namespace spark::platform_ext {
 // out so it can be unit-tested without a host.
 
 nlohmann::json ErrorView(const std::string& message);
-nlohmann::json ListView(const nlohmann::json& page, const std::string& lang);
+// `query` is the current search term; it is echoed in the list's input node so
+// the frontend shows what was typed.
+nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
+                        const std::string& query);
 nlohmann::json DetailView(const nlohmann::json& item, const std::string& lang,
                           int width);
 

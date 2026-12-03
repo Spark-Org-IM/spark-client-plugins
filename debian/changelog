@@ -11,6 +11,9 @@ spark-client-plugins (0.2.2) trixie; urgency=medium
     补充 PGP 公钥创建时间。
   * 两个新页面都只做 JSON → 视图文档的转换，各自带单元测试；搜索需要登录，
     未登录时返回提示而不是空列表。
+  * platform 扩展列表增加搜索框：直接使用 /api/v2/{lang}/platform.json 的
+    q 参数做模糊匹配，不另建索引；翻页时宿主随 params 回传搜索词，列表
+    沿用当前搜索。
 
  -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Wed, 02 Dec 2026 10:20:00 +0800
 

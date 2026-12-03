@@ -38,7 +38,8 @@ nlohmann::json ErrorView(const std::string& message) {
   return {{"type", "error"}, {"message", message}};
 }
 
-nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
+nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
+                        const std::string& query) {
   nlohmann::json items = nlohmann::json::array();
   if (page.is_object() && page.contains("items") && page.at("items").is_array()) {
     for (const auto& entry : page.at("items")) {
@@ -56,9 +57,18 @@ nlohmann::json ListView(const nlohmann::json& page, const std::string& lang) {
     }
   }
 
+  // The same input drives /platform.json?q=; the host sends the typed value
+  // back as params.q on refresh and on the next page.
+  nlohmann::json input = {
+      {"key", "q"},
+      {"label", {{"zh-cn", "搜索"}, {"en-us", "Search"}}},
+      {"value", query},
+  };
+
   nlohmann::json view = {
       {"type", "list"},
       {"title", Tr("平台", "Platforms", lang)},
+      {"input", std::move(input)},
       {"items", std::move(items)},
   };
   // The cursor is the next offset; empty on the last page.

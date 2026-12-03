@@ -147,6 +147,10 @@ class PlatformExtension : public plugin::Plugin {
 
     std::string path = "/api/v2/" + UrlEncode(lang_) +
                        "/platform.json?limit=" + std::to_string(PageSize());
+    // The collection endpoint does the fuzzy match over name/desc, so the
+    // page keeps no index of its own.
+    const std::string q = Trim(query.value("q", std::string{}));
+    if (!q.empty()) path += "&q=" + UrlEncode(q);
     const std::string next = query.value("next", std::string{});
     if (!next.empty()) path += "&offset=" + UrlEncode(next);
 
@@ -157,7 +161,7 @@ class PlatformExtension : public plugin::Plugin {
                           "The server returned an unexpected document", lang_))
           .dump();
     }
-    return ListView(payload, lang_).dump();
+    return ListView(payload, lang_, q).dump();
   }
 
   std::string SubmitJson(const std::string& form) const override {
