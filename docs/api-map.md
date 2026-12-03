@@ -72,6 +72,12 @@
 | `POST /api/v2/home-news/add`、`/remove`、`/reorder` | `news.edit` | `manage-news` 的置顶管理 |
 | `GET /api/v2/admin/notices.json`、`/admin/notices/*` | `settings.manage` | 没有扩展；通知发布是站点管理动作 |
 
+`manage-news` 已接单条 save/delete、`batch`（1–100 项、单事务）和
+home-news 的 add/remove/reorder。单条写入的 `If-Match` 乐观锁暂时不可用：
+宿主代理只有 method/path/body，没有 header 参数，插件无法发送 `If-Match`。
+要接需要在 ABI 增加 header 或等价的 `if_match` 参数；在此之前单条保存和
+删除仍是「最后写入者获胜」。批量端点本身不接受 `If-Match`，不需要这一项。
+
 ## 4. 站点管理接口 → 不属于扩展
 
 这些是整站运维，不适合放到每个客户端里（也没有对应页面需求）：

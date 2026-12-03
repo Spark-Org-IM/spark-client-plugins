@@ -89,7 +89,8 @@ int main(int argc, char** argv) {
       {argv[1],
        "manage-news",
        "新闻管理",
-       {"save-news", "delete-news", "home-add", "home-remove"}},
+       {"save-news", "delete-news", "batch-news", "home-add", "home-remove",
+        "home-reorder"}},
       {argv[2],
        "manage-forum",
        "论坛管理",
@@ -150,6 +151,59 @@ int main(int argc, char** argv) {
     int fields = 0;
     if (!HasAction(actions, "save-news", &fields) || fields != 2) {
       return Fail("save-news must declare two fields");
+    }
+    if (!HasAction(actions, "delete-news", &fields) || fields != 2) {
+      return Fail("delete-news must declare slug and confirmation");
+    }
+    if (!HasAction(actions, "batch-news", &fields) || fields != 2) {
+      return Fail("batch-news must declare operations and confirmation");
+    }
+    if (!HasAction(actions, "home-reorder", &fields) || fields != 1) {
+      return Fail("home-reorder must declare the picks field");
+    }
+
+    const auto run = [&](const char* action, const char* input) {
+      return TakeJson(module.api,
+                      module.api->run_json(module.instance, action, input));
+    };
+
+    // Destructive actions refuse to run without an exact confirmation.
+    const json delete_missing = run("delete-news", R"({"slug":"hello"})");
+    if (!delete_missing.is_object() || delete_missing.value("ok", true)) {
+      return Fail("delete-news ran without a confirmation");
+    }
+    const json delete_wrong =
+        run("delete-news", R"({"slug":"hello","confirm":"other"})");
+    if (!delete_wrong.is_object() || delete_wrong.value("ok", true)) {
+      return Fail("delete-news accepted a mismatched confirmation");
+    }
+    const json batch_missing =
+        run("batch-news",
+            R"({"operations":"[{\"op\":\"delete\",\"slug\":\"hello\"}]"})");
+    if (!batch_missing.is_object() || batch_missing.value("ok", true)) {
+      return Fail("batch-news ran without a confirmation");
+    }
+
+    // Batch and reorder validate their input before touching the server.
+    const json batch_empty =
+        run("batch-news", R"({"operations":"[]","confirm":"BATCH"})");
+    if (!batch_empty.is_object() || batch_empty.value("ok", true)) {
+      return Fail("batch-news accepted an empty operation list");
+    }
+    const json batch_bad_slug = run(
+        "batch-news",
+        R"({"operations":"[{\"op\":\"delete\",\"slug\":\"Hello\"}]","confirm":"BATCH"})");
+    if (!batch_bad_slug.is_object() || batch_bad_slug.value("ok", true)) {
+      return Fail("batch-news accepted an invalid slug");
+    }
+    const json reorder_empty = run("home-reorder", R"({"picks":""})");
+    if (!reorder_empty.is_object() || reorder_empty.value("ok", true)) {
+      return Fail("home-reorder accepted an empty order");
+    }
+    const json reorder_duplicate = run("home-reorder", R"({"picks":"a,b,a"})");
+    if (!reorder_duplicate.is_object() ||
+        reorder_duplicate.value("ok", true)) {
+      return Fail("home-reorder accepted duplicate slugs");
     }
   }
 
