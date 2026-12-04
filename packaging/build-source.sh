@@ -28,6 +28,7 @@ rm -rf "$stage/debian/.debhelper" "$stage/debian/tmp" \
        "$stage/debian/sparkapp-plugin-forum" \
        "$stage/debian/sparkapp-extension-forum" \
        "$stage/debian/sparkapp-extension-platform" \
+       "$stage/debian/sparkapp-extension-service-source" \
        "$stage/debian/sparkapp-extension-contact" \
        "$stage/debian/sparkapp-extension-news" \
        "$stage/debian/sparkapp-extension-search" \

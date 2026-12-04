@@ -102,6 +102,9 @@ home-news 的 add/remove/reorder。宿主从 0.6.6 起提供带 header 的请求
 - `/about`、`/donate` 是服务端渲染的静态说明，没有 JSON 接口；需要的话用
   `url` 打开网页，不在客户端内重复实现。
 - `/setting` 是账号与站点设置，归客户端的“我的/设置”，不做扩展页。
+- “服务源”不是站点接口：`service-source` 扩展通过宿主的 `instance_info` /
+  `instance_settings_save` / `instance_sync` 读写客户端自己的实例地址，
+  不请求任何 `/api/v2` 端点。
 
 ## 6. Flarum 论坛管理 → `manage-forum`
 

@@ -47,6 +47,20 @@ Description: platform page for Spark ORG clients
  Adds the platform list and detail pages to the Spark ORG clients. Requests
  are proxied by the client, so the extension never receives account tokens.
 
+# The service-source page: effective addresses plus manual overrides. Changing
+# an address goes through the client's settings flow, so no token or config
+# file is exposed.
+Package: sparkapp-extension-service-source
+Architecture: any
+Depends: sparkapp-core (>= 0.6.9), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Description: service source page for Spark ORG clients
+ Shows the service addresses the client is using (main server, status page,
+ forum and services.json) and lets the user request an override or a sync.
+ The page itself only reads the addresses; changes go through the client's
+ settings flow, which probes a new forum address with the current token. The
+ extension never receives tokens or the configuration file. On clients older
+ than 0.6.9 the page shows an upgrade hint instead.
+
 # The contact page, contributed through the ABI 2 view model.
 Package: sparkapp-extension-contact
 Architecture: any
