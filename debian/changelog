@@ -1,3 +1,16 @@
+spark-client-plugins (0.3.3) trixie; urgency=medium
+
+  * 新增 service-source 扩展：在客户端里统一查看主服务器、状态页、论坛和
+    服务源（services.json）地址，修改或清除手动覆盖，并从服务源同步一次。
+    地址与同步都通过客户端 0.6.9 起的 `instance_info` /
+    `instance_settings_save` / `instance_sync` 回调完成，扩展看不到令牌或
+    配置文件；换论坛地址时客户端仍会先用现有令牌探测。
+  * 旧版客户端没有这些回调时，页面自动降级为只读，并提示升级。
+  * 新增软件包 sparkapp-extension-service-source，Depends:
+    sparkapp-core (>= 0.6.9)。
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Fri, 04 Dec 2026 15:00:00 +0800
+
 spark-client-plugins (0.3.2) trixie; urgency=medium
 
   * 发布包改名：合并用的全量归档从 *_all.tar.gz 改为 *_apt-repo.tar.gz，
