@@ -82,10 +82,8 @@ std::string Title(const std::string& item, const std::string& lang) {
 
 std::string Description(const std::string& item, const std::string& lang) {
   if (item == "main") {
-    return Tr("主站地址修改后立即生效；之后如果服务源提供了新地址，会再次覆盖。",
-              "A new main address takes effect immediately; a later sync may "
-              "override it again.",
-              lang);
+    return Tr("主站地址修改后立即生效。",
+              "A new main address takes effect immediately.", lang);
   }
   if (item == "status") {
     return Tr("状态页地址只影响客户端里的状态入口，不改变主站连接。",
