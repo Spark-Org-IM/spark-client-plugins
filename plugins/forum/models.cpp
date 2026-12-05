@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "forum/text.h"
@@ -219,6 +220,8 @@ ForumPost ParsePost(const nlohmann::json& entry, const Included& included) {
   return post;
 }
 
+}  // namespace
+
 ForumUserProfile ParseForumProfile(const nlohmann::json& json) {
   ForumUserProfile profile;
   if (!json.is_object()) return profile;
@@ -259,7 +262,6 @@ ForumUserProfile ParseForumProfile(const nlohmann::json& json) {
   return profile;
 }
 
-}  // namespace
 
 ForumPage ParseForumDiscussions(const nlohmann::json& json) {
   ForumPage page;
