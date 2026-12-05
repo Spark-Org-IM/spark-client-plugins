@@ -381,7 +381,7 @@ nlohmann::json PostOpsForm(const ForumThread& thread, const std::string& lang,
 nlohmann::json ProfileView(const ForumUserProfile& profile,
                            const std::string& lang,
                            const std::string& back_item,
-                           const std::string& origin) {
+                           const std::string& origin, bool can_post) {
   nlohmann::json meta = nlohmann::json::array();
   if (!profile.username.empty()) {
     meta.push_back(
@@ -426,6 +426,24 @@ nlohmann::json ProfileView(const ForumUserProfile& profile,
   };
   if (!origin.empty() && !profile.username.empty()) {
     view["url"] = origin + "/u/" + profile.username;
+  }
+  if (can_post && !profile.id.empty()) {
+    view["form"] = {
+        {"action", "message_user"},
+        {"item", profile.id},
+        {"title", Tr("发私信", "Send a private message", lang)},
+        {"fields",
+         nlohmann::json::array({
+             {{"key", "title"},
+              {"label", Tr("标题", "Title", lang)},
+              {"type", "text"},
+              {"required", true}},
+             {{"key", "content"},
+              {"label", Tr("内容", "Content", lang)},
+              {"type", "multiline"},
+              {"required", true}},
+         })},
+    };
   }
   return view;
 }
@@ -632,6 +650,10 @@ class ForumExtension : public plugin::Plugin {
     if (action == "ops") {
       return Ops(document.value("item", std::string{}), values);
     }
+    if (action == "message_user") {
+      return SendPrivateMessage(document.value("item", std::string{}),
+                                values);
+    }
     if (action == "message") {
       return NewMessage(values);
     }
@@ -808,7 +830,7 @@ class ForumExtension : public plugin::Plugin {
       if (!profile.ok) return Rejected(Describe(profile.error));
       return Accepted(std::string{}, ProfileView(profile.value, lang_,
                                                  discussionId,
-                                                 client_.Origin()));
+                                                 client_.Origin(), CanPost()));
     }
 
     if (action == "reply") {
@@ -897,6 +919,59 @@ class ForumExtension : public plugin::Plugin {
                                CanPost(), ViewerId(), client_.Origin()));
   }
 
+  // Creates a Byobu private discussion with one recipient. The recipient is
+  // a resolved user id, so both the username search and a profile's "send a
+  // message" form share this path.
+  std::string SendPrivateMessage(const std::string& recipientId,
+                                 const nlohmann::json& values) const {
+    const std::string title = values.value("title", std::string{});
+    const std::string content = values.value("content", std::string{});
+    if (title.empty() || content.empty()) {
+      return Rejected(
+          Tr("标题和内容都不能为空", "Title and content are required", lang_));
+    }
+    if (!CanPost()) {
+      return Rejected(
+          Tr("请先登录论坛", "Sign in to the forum first", lang_));
+    }
+    if (recipientId.empty()) {
+      return Rejected(
+          Tr("缺少收件人", "The recipient is missing", lang_));
+    }
+
+    auto created = client_.CreatePrivateDiscussion(title, content,
+                                                   {recipientId});
+    if (!created.ok) return Rejected(Describe(created.error));
+
+    std::string id;
+    if (created.value.is_object() && created.value.contains("data") &&
+        created.value.at("data").is_object()) {
+      const auto& data = created.value.at("data");
+      if (data.contains("id")) {
+        if (data.at("id").is_string()) {
+          id = data.at("id").get<std::string>();
+        } else if (data.at("id").is_number_integer()) {
+          id = std::to_string(data.at("id").get<long long>());
+        }
+      }
+    }
+    if (!id.empty()) {
+      auto thread = client_.Discussion(id);
+      if (thread.ok) {
+        return Accepted(Tr("已发送", "Sent", lang_),
+                        DetailView(thread.value, lang_, kDefaultWidth, true,
+                                   ViewerId(), client_.Origin()));
+      }
+    }
+    auto page = client_.PrivateDiscussions(PageSize());
+    if (!page.ok) {
+      return Accepted(Tr("已发送", "Sent", lang_), nlohmann::json::object());
+    }
+    return Accepted(Tr("已发送", "Sent", lang_),
+                    ListView(page.value, lang_, true,
+                             Tr("私信", "Messages", lang_), false));
+  }
+
   std::string NewMessage(const nlohmann::json& values) const {
     const std::string recipient = Trim(values.value("recipient", std::string{}));
     const std::string title = values.value("title", std::string{});
@@ -933,37 +1008,7 @@ class ForumExtension : public plugin::Plugin {
                       recipient);
     }
 
-    auto created = client_.CreatePrivateDiscussion(title, content,
-                                                   {found->id});
-    if (!created.ok) return Rejected(Describe(created.error));
-
-    std::string id;
-    if (created.value.is_object() && created.value.contains("data") &&
-        created.value.at("data").is_object()) {
-      const auto& data = created.value.at("data");
-      if (data.contains("id")) {
-        if (data.at("id").is_string()) {
-          id = data.at("id").get<std::string>();
-        } else if (data.at("id").is_number_integer()) {
-          id = std::to_string(data.at("id").get<long long>());
-        }
-      }
-    }
-    if (!id.empty()) {
-      auto thread = client_.Discussion(id);
-      if (thread.ok) {
-        return Accepted(Tr("已发送", "Sent", lang_),
-                        DetailView(thread.value, lang_, kDefaultWidth, true,
-                                   ViewerId(), client_.Origin()));
-      }
-    }
-    auto page = client_.PrivateDiscussions(PageSize());
-    if (!page.ok) {
-      return Accepted(Tr("已发送", "Sent", lang_), nlohmann::json::object());
-    }
-    return Accepted(Tr("已发送", "Sent", lang_),
-                    ListView(page.value, lang_, true,
-                             Tr("私信", "Messages", lang_), false));
+    return SendPrivateMessage(found->id, values);
   }
 
   std::string Reply(const std::string& discussionId,
