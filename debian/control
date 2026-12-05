@@ -103,3 +103,18 @@ Description: home dashboard and notices for Spark ORG clients
  so one package carries both. Managing the picks stays in sparkapp-plugin-news.
  Requests are proxied by the client, so the extension never receives account
  tokens.
+
+# The account extension: self-service profile, two-factor and personal tokens.
+# It is the only extension that WRITES to the account, so it needs a token
+# carrying profile.write; everything else it shows is read-only.
+Package: sparkapp-extension-account
+Architecture: any
+Depends: sparkapp-core (>= 0.7.0), spark-plugin-abi-2, ${shlibs:Depends}, ${misc:Depends}
+Description: account self-service pages for Spark ORG clients
+ Adds the account pages to the Spark ORG clients: editing the display name,
+ password and visibility, enabling or disabling an authenticator, showing and
+ regenerating recovery codes, and listing, creating or revoking personal API
+ tokens. Secrets (a TOTP key, recovery codes, a new token) are returned once
+ through the one-time secret field and are never logged. Requests are proxied
+ by the client with the user's own token; the extension never reads the
+ client's stored credential.

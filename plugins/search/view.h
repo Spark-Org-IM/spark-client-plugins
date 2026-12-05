@@ -14,6 +14,7 @@ nlohmann::json ErrorView(const std::string& message);
 nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
                         const std::string& query);
 nlohmann::json DetailView(const std::string& kind, const nlohmann::json& item,
-                          const std::string& lang, int width);
+                          const std::string& lang, int width,
+                          const std::string& base_url = {});
 
 }  // namespace spark::search_ext

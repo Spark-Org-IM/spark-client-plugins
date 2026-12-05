@@ -1,3 +1,17 @@
+spark-client-plugins (0.4.0) trixie; urgency=medium
+
+  * 新增 account 扩展：account 页改显示名/密码/可见性，security 页管理
+    验证器、恢复码和登录时的两步验证要求，tokens 页列出/新建/撤销个人
+    令牌。写操作要求客户端令牌带 profile.write，否则页面提示缺少权限。
+  * contact 扩展的详情页显示关联的站点账号：显示名、@handle，以及按实例
+    地址补全的头像链接；未关联账号时保持原样。
+  * 验证器密钥、恢复码和新令牌明文只通过详情视图的一次性 secret_text
+    字段返回（客户端 0.7.0 起支持），不在正文或日志里重复。
+  * 新增软件包 sparkapp-extension-account，Depends:
+    sparkapp-core (>= 0.7.0)。
+
+ -- Jianyin Li <jianyin@sparkorg.dpdns.org>  Sat, 05 Dec 2026 12:00:00 +0800
+
 spark-client-plugins (0.3.3) trixie; urgency=medium
 
   * 新增 service-source 扩展：在客户端里统一查看主服务器、状态页、论坛和

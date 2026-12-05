@@ -123,10 +123,36 @@ nlohmann::json SearchPage(const nlohmann::json& payload) {
 }
 
 nlohmann::json DetailView(const nlohmann::json& item, const std::string& lang,
-                          int width) {
+                          int width, const std::string& base_url) {
   (void)width;  // the detail has no wrapping text
   nlohmann::json meta = nlohmann::json::array();
   AddMeta(meta, Tr("职务", "Title", lang), Text(item, "title"));
+
+  // The site may link a contact to a site account ("账号为主"). The handle and
+  // display name are plain text; the avatar is a site-relative path, so it is
+  // resolved against the instance address when the host provides one.
+  if (item.contains("user") && item.at("user").is_object()) {
+    const nlohmann::json& user = item.at("user");
+    const std::string name = Text(user, "name");
+    const std::string handle = Text(user, "handle");
+    std::string account;
+    if (!name.empty() && !handle.empty() && name != handle) {
+      account = name + " (@" + handle + ")";
+    } else if (!handle.empty()) {
+      account = "@" + handle;
+    } else {
+      account = name;
+    }
+    AddMeta(meta, Tr("账号", "Account", lang), account);
+    std::string avatar = Text(user, "avatar");
+    if (!avatar.empty() && avatar.rfind("http://", 0) != 0 &&
+        avatar.rfind("https://", 0) != 0 && !base_url.empty()) {
+      std::string root = base_url;
+      while (!root.empty() && root.back() == '/') root.pop_back();
+      avatar = root + (avatar.front() == '/' ? "" : "/") + avatar;
+    }
+    AddMeta(meta, Tr("头像", "Avatar", lang), avatar);
+  }
 
   std::string tel = JoinStrings(item.contains("tel") ? item.at("tel")
                                                     : nlohmann::json{});

@@ -41,6 +41,8 @@ const nlohmann::json kItem = nlohmann::json::parse(R"({
   "telExtra": [], "emailExtra": ["alt@example.org"],
   "social": [{"name": "GitHub", "url": "https://github.com/example"}],
   "homepageExtra": [], "pgpFingerprint": "AAAA BBBB",
+  "user": {"name": "Jianyin Li", "handle": "jianyin",
+           "avatar": "assets/uploads/avatars/admin.jpg"},
   "pgpKey": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n...\n-----END PGP PUBLIC KEY BLOCK-----"})");
 
 }  // namespace
@@ -92,7 +94,8 @@ int main() {
   }
 
   const nlohmann::json detail =
-      spark::contact_ext::DetailView(kItem, "zh-cn", 80);
+      spark::contact_ext::DetailView(kItem, "zh-cn", 80,
+                                     "https://spark.example.org/");
   if (detail.value("type", "") != "detail") return Fail("detail type");
   if (detail.value("item", "") != "jianyin") return Fail("detail item");
   if (detail.value("title", "") != "Jianyin Li") return Fail("detail title");
@@ -106,6 +109,8 @@ int main() {
   bool phone = false;
   bool email = false;
   bool fingerprint = false;
+  bool account = false;
+  bool avatar = false;
   for (const auto& entry : meta) {
     const std::string label = entry.value("label", "");
     const std::string value = entry.value("value", "");
@@ -114,8 +119,27 @@ int main() {
       email = true;
     }
     if (label == "PGP" && value == "AAAA BBBB") fingerprint = true;
+    if (label == "账号" && value == "Jianyin Li (@jianyin)") account = true;
+    if (label == "头像" &&
+        value == "https://spark.example.org/assets/uploads/avatars/admin.jpg") {
+      avatar = true;
+    }
   }
-  if (!phone || !email || !fingerprint) return Fail("detail meta");
+  if (!phone || !email || !fingerprint || !account || !avatar) {
+    return Fail("detail meta");
+  }
+
+  // Without a host address the avatar stays the site-relative path.
+  const nlohmann::json relative =
+      spark::contact_ext::DetailView(kItem, "en-us", 80);
+  bool relative_avatar = false;
+  for (const auto& entry : relative.at("meta")) {
+    if (entry.value("label", "") == "Avatar" &&
+        entry.value("value", "") == "assets/uploads/avatars/admin.jpg") {
+      relative_avatar = true;
+    }
+  }
+  if (!relative_avatar) return Fail("relative avatar");
 
   if (spark::contact_ext::ErrorView("boom").value("type", "") != "error") {
     return Fail("error view");

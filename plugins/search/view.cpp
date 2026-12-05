@@ -133,12 +133,13 @@ nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
 }
 
 nlohmann::json DetailView(const std::string& kind, const nlohmann::json& item,
-                          const std::string& lang, int width) {
+                          const std::string& lang, int width,
+                          const std::string& base_url) {
   nlohmann::json view;
   if (kind == "news") {
     view = news_ext::DetailView(item, lang, width);
   } else if (kind == "contact") {
-    view = contact_ext::DetailView(item, lang, width);
+    view = contact_ext::DetailView(item, lang, width, base_url);
   } else if (kind == "platform") {
     view = platform_ext::DetailView(item, lang, width);
   } else {

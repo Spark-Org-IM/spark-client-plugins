@@ -200,7 +200,8 @@ class ContactExtension : public plugin::Plugin {
                             lang_))
             .dump();
       }
-      return DetailView(payload, lang_, query.value("width", 80)).dump();
+      return DetailView(payload, lang_, query.value("width", 80), BaseUrl())
+          .dump();
     }
 
     const std::string q =
@@ -236,6 +237,15 @@ class ContactExtension : public plugin::Plugin {
   }
 
  private:
+  // The instance address comes from the host (client 0.6.9+); older hosts
+  // return nothing and the avatar stays a site-relative path.
+  std::string BaseUrl() const {
+    const nlohmann::json info =
+        nlohmann::json::parse(host().InstanceInfo(), nullptr, false);
+    if (!info.is_object()) return {};
+    return info.value("main", std::string{});
+  }
+
   nlohmann::json Request(const std::string& path) const {
     const std::string raw = host().Request("@self", "GET", path);
     if (raw.empty()) {

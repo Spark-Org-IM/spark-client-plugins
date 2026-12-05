@@ -12,7 +12,7 @@ nlohmann::json ErrorView(const std::string& message);
 nlohmann::json ListView(const nlohmann::json& page, const std::string& lang,
                         const std::string& query = {});
 nlohmann::json DetailView(const nlohmann::json& item, const std::string& lang,
-                          int width);
+                          int width, const std::string& base_url = {});
 
 // /api/v2/{lang}/search.json groups its hits by kind. The contact page asks
 // for kind=contact and unwraps that group into the contact index shape, so

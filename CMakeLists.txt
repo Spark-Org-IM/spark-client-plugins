@@ -142,6 +142,13 @@ spark_add_extension(spark-extension-home sparkapp-extension-home
   plugins/home/notices_view.cpp
   plugins/news/view.cpp)
 
+# The account extension holds the signed-in user's self-service pages. It is
+# the only extension that writes to the account, so it needs the profile.write
+# scope on the client's token.
+spark_add_extension(spark-extension-account sparkapp-extension-account
+  plugins/account/plugin.cpp
+  plugins/account/view.cpp)
+
 if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
   enable_testing()
   add_executable(spark-plugin-tests tests/test_plugins.cpp)
@@ -311,4 +318,21 @@ if(SPARK_PLUGINS_BUILD_TESTS AND UNIX)
     ${SPARK_PLUGINS_WARNING_FLAGS})
   add_test(NAME spark-extension-home-notices-tests
            COMMAND spark-extension-home-notices-tests)
+
+  # The account extension's JSON shaping is unit-tested; its submit paths reach
+  # the network and are exercised through a frontend against a live server.
+  add_executable(spark-extension-account-tests
+    plugins/account/tests/test_account.cpp
+    plugins/account/view.cpp
+  )
+  target_include_directories(spark-extension-account-tests PRIVATE
+    "${SPARK_PLUGIN_SDK_INCLUDE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/plugins")
+  target_link_libraries(spark-extension-account-tests PRIVATE spark_plugin_json)
+  target_compile_definitions(spark-extension-account-tests PRIVATE
+    SPARK_PLUGIN_VERSION="${PROJECT_VERSION}")
+  target_compile_options(spark-extension-account-tests PRIVATE
+    ${SPARK_PLUGINS_WARNING_FLAGS})
+  add_test(NAME spark-extension-account-tests
+           COMMAND spark-extension-account-tests)
 endif()
