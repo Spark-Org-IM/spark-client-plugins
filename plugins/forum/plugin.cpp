@@ -418,7 +418,8 @@ nlohmann::json ProfileView(const ForumUserProfile& profile,
   const nlohmann::json text_block = {{"kind", "text"}, {"text", body}};
   nlohmann::json view = {
       {"type", "detail"},
-      {"item", back_item},
+      {"item", profile.id},
+      {"back_item", back_item},
       {"title", profile.displayName.empty() ? profile.username
                                             : profile.displayName},
       {"meta", meta},
