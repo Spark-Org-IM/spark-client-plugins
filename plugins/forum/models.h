@@ -33,6 +33,7 @@ struct ForumDiscussion {
   std::string createdAt;
   std::string lastPostedAt;
   std::string author;
+  std::string authorId;
   std::string firstPostId;
   std::vector<std::string> tagNames;
   std::vector<std::string> tagSlugs;
@@ -59,14 +60,45 @@ struct ForumPost {
   std::string contentType;
   std::string contentHtml;
   std::string author;
+  std::string authorId;
   int number = 0;
+  int likesCount = 0;
   bool edited = false;
+  // Flarum 2 exposes `isLiked`; 1.x only lists the liker ids under
+  // relationships.likes, so the CLI also keeps those for the viewer check.
+  bool isLiked = false;
+  std::vector<std::string> likedUserIds;
+  bool canEdit = false;
+  bool canDelete = false;
+  bool canLike = false;
+  bool canFlag = false;
 };
 
 struct ForumThread {
   ForumDiscussion discussion;
   std::vector<ForumTag> tags;
   std::vector<ForumPost> posts;
+};
+
+struct ForumGroup {
+  std::string id;
+  std::string name;
+  std::string color;
+  std::string icon;
+};
+
+// Public profile from /api/users/{id}; Flarum includes groups in `included`.
+struct ForumUserProfile {
+  std::string id;
+  std::string username;
+  std::string displayName;
+  std::string avatarUrl;
+  std::string bioHtml;
+  std::string joinTime;
+  std::string lastSeenAt;
+  int discussionCount = 0;
+  int commentCount = 0;
+  std::vector<ForumGroup> groups;
 };
 
 struct ForumPage {
@@ -109,6 +141,7 @@ struct ForumAuth {
 ForumPage ParseForumDiscussions(const nlohmann::json& json);
 ForumThread ParseForumThread(const nlohmann::json& json);
 ForumUser ParseForumUser(const nlohmann::json& json);
+ForumUserProfile ParseForumProfile(const nlohmann::json& json);
 ForumAuth ParseForumAuth(const nlohmann::json& json);
 ForumTag ParseForumTag(const nlohmann::json& json);
 ForumNoticePage ParseForumNotices(const nlohmann::json& json);

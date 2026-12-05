@@ -162,9 +162,17 @@ int main() {
             "number": 1,
             "createdAt": "2026-10-07T14:01:20+00:00",
             "contentType": "comment",
-            "contentHtml": "<p><a href=\"https://new.example\">New Site</a></p><p>欢迎探索</p>"
+            "contentHtml": "<p><a href=\"https://new.example\">New Site</a></p><p>欢迎探索</p>",
+            "canEdit": true,
+            "canDelete": false,
+            "canLike": true,
+            "canFlag": true,
+            "likesCount": 1
           },
-          "relationships": {"user": {"data": {"type": "users", "id": "2"}}}
+          "relationships": {
+            "user": {"data": {"type": "users", "id": "2"}},
+            "likes": {"data": [{"type": "users", "id": "2"}]}
+          }
         },
         {
           "type": "posts",
@@ -191,6 +199,14 @@ int main() {
     CHECK(thread.posts.size() == 2);
     CHECK(thread.posts[0].number == 1);
     CHECK(thread.posts[0].author == "Jianyin Li");
+    CHECK(thread.posts[0].authorId == "2");
+    CHECK(thread.posts[0].canEdit);
+    CHECK(!thread.posts[0].canDelete);
+    CHECK(thread.posts[0].canLike);
+    CHECK(thread.posts[0].canFlag);
+    CHECK(thread.posts[0].likesCount == 1);
+    CHECK(thread.posts[0].likedUserIds.size() == 1);
+    CHECK(thread.posts[0].likedUserIds[0] == "2");
     CHECK(thread.posts[1].contentType == "discussionTagged");
 
     const auto lines = RenderForumThreadLines(thread, 60, "zh-cn");
@@ -215,6 +231,31 @@ int main() {
     })"));
     CHECK(user.id == "2");
     CHECK(ForumDisplayName(user) == "Jianyin Li");
+
+    const auto profile = ParseForumProfile(nlohmann::json::parse(R"({
+      "data": {"type": "users", "id": "2",
+               "attributes": {"username": "hoewllo",
+                              "displayName": "Jianyin Li",
+                              "bio": "<p>Hello</p>",
+                              "joinTime": "2026-06-01T08:00:00+00:00",
+                              "lastSeenAt": "2026-12-04T10:00:00+00:00",
+                              "discussionCount": 4,
+                              "commentCount": 9},
+               "relationships": {"groups": {"data": [
+                 {"type": "groups", "id": "1"}
+               ]}}},
+      "included": [
+        {"type": "groups", "id": "1",
+         "attributes": {"nameSingular": "管理员", "color": "#B72A2A"}}
+      ]
+    })"));
+    CHECK(profile.id == "2");
+    CHECK(profile.username == "hoewllo");
+    CHECK(profile.bioHtml.find("Hello") != std::string::npos);
+    CHECK(profile.discussionCount == 4);
+    CHECK(profile.commentCount == 9);
+    CHECK(profile.groups.size() == 1);
+    CHECK(profile.groups[0].name == "管理员");
   }
 
   // Main-site notification centre (forum bridge rows) ----------------------

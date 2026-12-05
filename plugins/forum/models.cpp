@@ -181,6 +181,10 @@ ForumDiscussion ParseDiscussion(const nlohmann::json& entry,
   if (discussion.author.empty()) {
     discussion.author = AuthorName(included, entry, "user");
   }
+  discussion.authorId = RelatedId(entry, "user");
+  if (discussion.authorId.empty()) {
+    discussion.authorId = RelatedId(entry, "lastPostedUser");
+  }
   discussion.firstPostId = RelatedId(entry, "firstPost");
   for (const std::string& id : RelatedIds(entry, "tags")) {
     if (const nlohmann::json* tag = Find(included, "tags", id)) {
@@ -202,9 +206,57 @@ ForumPost ParsePost(const nlohmann::json& entry, const Included& included) {
     post.contentHtml = JsonString(attributes, "contentHtml");
     post.number = JsonInt(attributes, "number");
     post.edited = !JsonString(attributes, "editedAt").empty();
+    post.likesCount = JsonInt(attributes, "likesCount");
+    post.isLiked = JsonBool(attributes, "isLiked", false);
+    post.canEdit = JsonBool(attributes, "canEdit", false);
+    post.canDelete = JsonBool(attributes, "canDelete", false);
+    post.canLike = JsonBool(attributes, "canLike", false);
+    post.canFlag = JsonBool(attributes, "canFlag", false);
   }
   post.author = AuthorName(included, entry, "user");
+  post.authorId = RelatedId(entry, "user");
+  post.likedUserIds = RelatedIds(entry, "likes");
   return post;
+}
+
+ForumUserProfile ParseForumProfile(const nlohmann::json& json) {
+  ForumUserProfile profile;
+  if (!json.is_object()) return profile;
+  const nlohmann::json* data = &json;
+  if (json.contains("data") && json.at("data").is_object()) {
+    data = &json.at("data");
+  }
+  if (!data->is_object()) return profile;
+
+  const Included included = BuildIncluded(json);
+  profile.id = JsonString(*data, "id");
+  if (data->contains("attributes") && data->at("attributes").is_object()) {
+    const auto& attributes = data->at("attributes");
+    profile.username = JsonString(attributes, "username");
+    profile.displayName = JsonString(attributes, "displayName");
+    profile.avatarUrl = JsonString(attributes, "avatarUrl");
+    profile.bioHtml = JsonString(attributes, "bio");
+    profile.joinTime = JsonString(attributes, "joinTime");
+    profile.lastSeenAt = JsonString(attributes, "lastSeenAt");
+    profile.discussionCount = JsonInt(attributes, "discussionCount");
+    profile.commentCount = JsonInt(attributes, "commentCount");
+  }
+  for (const std::string& id : RelatedIds(*data, "groups")) {
+    if (const nlohmann::json* group = Find(included, "groups", id)) {
+      ForumGroup parsed;
+      parsed.id = JsonString(*group, "id");
+      if (group->contains("attributes") && group->at("attributes").is_object()) {
+        const auto& attributes = group->at("attributes");
+        parsed.name = JsonString(attributes, "nameSingular");
+        if (parsed.name.empty()) parsed.name = JsonString(attributes, "namePlural");
+        if (parsed.name.empty()) parsed.name = JsonString(attributes, "name");
+        parsed.color = JsonString(attributes, "color");
+        parsed.icon = JsonString(attributes, "icon");
+      }
+      if (!parsed.name.empty()) profile.groups.push_back(std::move(parsed));
+    }
+  }
+  return profile;
 }
 
 }  // namespace

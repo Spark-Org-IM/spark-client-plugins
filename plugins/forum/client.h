@@ -76,9 +76,21 @@ class ForumClient {
                                        const std::string& next = {});
   Result<ForumThread> Discussion(const std::string& id);
   Result<ForumUser> User(const std::string& id);
+  Result<ForumUserProfile> Profile(const std::string& id);
+  Result<std::vector<ForumUser>> SearchUsers(const std::string& query);
   Result<std::vector<ForumTag>> Tags();
   Result<ForumAuth> Login(const std::string& identification,
                           const std::string& password);
+
+  // Post actions. Flarum writes likes, edits and reports through the post
+  // resource (the likes/flags extensions add attributes and routes).
+  Result<nlohmann::json> UpdatePost(const std::string& id,
+                                    const std::string& content);
+  Result<nlohmann::json> DeletePost(const std::string& id);
+  Result<nlohmann::json> SetPostLiked(const std::string& id, bool liked);
+  Result<nlohmann::json> ReportPost(const std::string& id,
+                                    const std::string& reason);
+  Result<nlohmann::json> UnreportPost(const std::string& id);
 
   // Moderation: attributes may contain isSticky / isLocked / isHidden / title.
   Result<nlohmann::json> UpdateDiscussion(const std::string& id,
@@ -91,6 +103,9 @@ class ForumClient {
   Result<nlohmann::json> CreateDiscussion(
       const std::string& title, const std::string& content,
       const std::vector<std::string>& tagIds);
+  Result<nlohmann::json> CreatePrivateDiscussion(
+      const std::string& title, const std::string& content,
+      const std::vector<std::string>& recipientIds);
 
   // Generic escape hatch for the API console: `/api/...` or an absolute URL
   // pointing at the forum origin.

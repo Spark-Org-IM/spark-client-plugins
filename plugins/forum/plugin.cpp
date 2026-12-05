@@ -113,14 +113,16 @@ nlohmann::json DiscussionItem(const ForumDiscussion& discussion,
   return item;
 }
 
-nlohmann::json ReplyForm(const std::string& discussionId,
-                         const std::string& lang) {
+nlohmann::json CreateForm(const std::string& lang) {
   return {
-      {"action", "reply"},
-      {"item", discussionId},
-      {"title", Tr("回复", "Reply", lang)},
+      {"action", "create"},
+      {"title", Tr("发新帖", "New topic", lang)},
       {"fields",
        nlohmann::json::array({
+           {{"key", "title"},
+            {"label", Tr("标题", "Title", lang)},
+            {"type", "text"},
+            {"required", true}},
            {{"key", "content"},
             {"label", Tr("内容", "Content", lang)},
             {"type", "multiline"},
@@ -129,12 +131,16 @@ nlohmann::json ReplyForm(const std::string& discussionId,
   };
 }
 
-nlohmann::json CreateForm(const std::string& lang) {
+nlohmann::json NewMessageForm(const std::string& lang) {
   return {
-      {"action", "create"},
-      {"title", Tr("发新帖", "New topic", lang)},
+      {"action", "message"},
+      {"title", Tr("发起私信", "New private message", lang)},
       {"fields",
        nlohmann::json::array({
+           {{"key", "recipient"},
+            {"label", Tr("收件人用户名", "Recipient username", lang)},
+            {"type", "text"},
+            {"required", true}},
            {{"key", "title"},
             {"label", Tr("标题", "Title", lang)},
             {"type", "text"},
@@ -265,8 +271,169 @@ nlohmann::json ListView(const ForumPage& page, const std::string& lang,
   return view;
 }
 
+// A post counts as liked when Flarum 2 says so or when the likes relation
+// lists the viewer (Flarum 1.x).
+bool PostLiked(const ForumPost& post, const std::string& viewer) {
+  if (post.isLiked) return true;
+  if (viewer.empty()) return false;
+  return std::find(post.likedUserIds.begin(), post.likedUserIds.end(),
+                   viewer) != post.likedUserIds.end();
+}
+
+std::string PostLabel(const ForumPost& post, const std::string& lang,
+                      bool first) {
+  std::string label = "#" + std::to_string(post.number);
+  if (!post.author.empty()) label += " " + post.author;
+  if (first) label += Tr("（楼主）", " (op)", lang);
+  return label;
+}
+
+// One form covers reply + per-post actions. The frontends render `select`
+// fields, so the action and target are picked rather than typed.
+nlohmann::json PostOpsForm(const ForumThread& thread, const std::string& lang,
+                           const std::string& viewer, bool can_post) {
+  std::vector<const ForumPost*> posts;
+  bool can_like = false;
+  bool can_edit = false;
+  bool can_delete = false;
+  bool can_flag = false;
+  for (const auto& post : thread.posts) {
+    if (post.contentType != "comment") continue;
+    posts.push_back(&post);
+    if (post.canLike) can_like = true;
+    if (post.canEdit) can_edit = true;
+    if (post.canDelete) can_delete = true;
+    if (post.canFlag) can_flag = true;
+  }
+  if (posts.empty()) return nlohmann::json();
+
+  nlohmann::json actions = nlohmann::json::array();
+  if (can_post && thread.discussion.canReply) {
+    actions.push_back(
+        {{"value", "reply"}, {"label", Tr("回复主题", "Reply", lang)}});
+  }
+  actions.push_back({{"value", "profile"},
+                     {"label", Tr("查看作者资料", "Author profile", lang)}});
+  if (can_post && can_like) {
+    actions.push_back(
+        {{"value", "like"}, {"label", Tr("点赞", "Like", lang)}});
+    actions.push_back({{"value", "unlike"},
+                       {"label", Tr("取消点赞", "Remove like", lang)}});
+  }
+  if (can_post && can_edit) {
+    actions.push_back(
+        {{"value", "edit"}, {"label", Tr("编辑帖子", "Edit post", lang)}});
+  }
+  if (can_post && can_delete) {
+    actions.push_back(
+        {{"value", "delete"}, {"label", Tr("删除帖子", "Delete post", lang)}});
+  }
+  if (can_post && can_flag) {
+    actions.push_back(
+        {{"value", "report"}, {"label", Tr("举报帖子", "Report post", lang)}});
+    actions.push_back({{"value", "unreport"},
+                       {"label", Tr("撤销举报", "Withdraw report", lang)}});
+  }
+
+  nlohmann::json targets = nlohmann::json::array();
+  for (const ForumPost* post : posts) {
+    const bool first = post->number == 1 || post->id == thread.discussion.firstPostId;
+    targets.push_back({{"value", post->id},
+                       {"label", PostLabel(*post, lang, first)}});
+  }
+
+  nlohmann::json fields = nlohmann::json::array();
+  fields.push_back({{"key", "action"},
+                    {"label", Tr("操作", "Action", lang)},
+                    {"type", "select"},
+                    {"required", true},
+                    {"initial", actions.front().value("value", "")},
+                    {"options", actions}});
+  fields.push_back({{"key", "post"},
+                    {"label", Tr("帖子", "Post", lang)},
+                    {"type", "select"},
+                    {"required", true},
+                    {"initial", targets.front().value("value", "")},
+                    {"options", targets}});
+  fields.push_back({{"key", "content"},
+                    {"label", Tr("内容（回复 / 编辑时填写）",
+                                 "Content (reply / edit)", lang)},
+                    {"type", "multiline"}});
+  fields.push_back({{"key", "reason"},
+                    {"label", Tr("举报理由（可选）",
+                                 "Report reason (optional)", lang)},
+                    {"type", "text"}});
+  fields.push_back({{"key", "confirm"},
+                    {"label", Tr("确认删除（仅删除时勾选）",
+                                 "Confirm deletion (delete only)", lang)},
+                    {"type", "bool"},
+                    {"initial", "false"}});
+
+  (void)viewer;
+  return {
+      {"action", "ops"},
+      {"item", thread.discussion.id},
+      {"title", Tr("帖子操作", "Post actions", lang)},
+      {"fields", fields},
+  };
+}
+
+nlohmann::json ProfileView(const ForumUserProfile& profile,
+                           const std::string& lang,
+                           const std::string& back_item,
+                           const std::string& origin) {
+  nlohmann::json meta = nlohmann::json::array();
+  if (!profile.username.empty()) {
+    meta.push_back(
+        {{"label", Tr("用户名", "Username", lang)},
+         {"value", "@" + profile.username}});
+  }
+  const std::string joined = FormatForumDate(profile.joinTime);
+  if (!joined.empty()) {
+    meta.push_back(
+        {{"label", Tr("加入时间", "Joined", lang)}, {"value", joined}});
+  }
+  const std::string seen = FormatForumDate(profile.lastSeenAt);
+  if (!seen.empty()) {
+    meta.push_back(
+        {{"label", Tr("最近在线", "Last seen", lang)}, {"value", seen}});
+  }
+  meta.push_back({{"label", Tr("主题数", "Topics", lang)},
+                  {"value", std::to_string(profile.discussionCount)}});
+  meta.push_back({{"label", Tr("回复数", "Replies", lang)},
+                  {"value", std::to_string(profile.commentCount)}});
+  std::string groups;
+  for (const auto& group : profile.groups) {
+    if (group.name.empty()) continue;
+    if (!groups.empty()) groups += ", ";
+    groups += group.name;
+  }
+  if (!groups.empty()) {
+    meta.push_back(
+        {{"label", Tr("用户组", "Groups", lang)}, {"value", groups}});
+  }
+
+  std::string body = StripHtml(profile.bioHtml);
+  if (body.empty()) body = Tr("（暂无简介）", "(no bio)", lang);
+  const nlohmann::json text_block = {{"kind", "text"}, {"text", body}};
+  nlohmann::json view = {
+      {"type", "detail"},
+      {"item", back_item},
+      {"title", profile.displayName.empty() ? profile.username
+                                            : profile.displayName},
+      {"meta", meta},
+      {"body", nlohmann::json::array({text_block})},
+  };
+  if (!origin.empty() && !profile.username.empty()) {
+    view["url"] = origin + "/u/" + profile.username;
+  }
+  return view;
+}
+
 nlohmann::json DetailView(const ForumThread& thread, const std::string& lang,
-                          int width, bool can_post) {
+                          int width, bool can_post,
+                          const std::string& viewer = {},
+                          const std::string& origin = {}) {
   const ForumDiscussion& discussion = thread.discussion;
   nlohmann::json meta = nlohmann::json::array();
   if (!discussion.author.empty()) {
@@ -314,9 +481,8 @@ nlohmann::json DetailView(const ForumThread& thread, const std::string& lang,
       {"meta", meta},
       {"body", nlohmann::json::array({text_block})},
   };
-  if (can_post && (!discussion.privateDiscussion || discussion.canReply)) {
-    view["form"] = ReplyForm(discussion.id, lang);
-  }
+  const nlohmann::json ops = PostOpsForm(thread, lang, viewer, can_post);
+  if (ops.is_object() && !ops.empty()) view["form"] = ops;
   if (!thread.tags.empty()) {
     nlohmann::json tags = nlohmann::json::array();
     for (const auto& tag : thread.tags) {
@@ -407,7 +573,9 @@ class ForumExtension : public plugin::Plugin {
       // A discussion was opened; render the thread with its replies.
       auto thread = client_.Discussion(item);
       if (!thread.ok) return ErrorView(Describe(thread.error)).dump();
-      return DetailView(thread.value, lang_, Width(query), CanPost()).dump();
+      return DetailView(thread.value, lang_, Width(query), CanPost(),
+                        ViewerId(), client_.Origin())
+          .dump();
     }
 
     const std::string page_id =
@@ -434,7 +602,10 @@ class ForumExtension : public plugin::Plugin {
     if (!listing.ok) return ErrorView(Describe(listing.error)).dump();
     const std::string title =
         messages ? Tr("私信", "Messages", lang_) : Tr("论坛", "Forum", lang_);
-    return ListView(listing.value, lang_, CanPost(), title, !messages).dump();
+    nlohmann::json view =
+        ListView(listing.value, lang_, CanPost(), title, !messages);
+    if (messages && CanPost()) view["form"] = NewMessageForm(lang_);
+    return view.dump();
   }
 
   std::string SubmitJson(const std::string& form) const override {
@@ -457,6 +628,12 @@ class ForumExtension : public plugin::Plugin {
     if (action == "create") {
       return Create(values.value("title", std::string{}),
                     values.value("content", std::string{}));
+    }
+    if (action == "ops") {
+      return Ops(document.value("item", std::string{}), values);
+    }
+    if (action == "message") {
+      return NewMessage(values);
     }
     return Rejected(Tr("未知的表单动作: ", "unknown form action: ", lang_) +
                     action);
@@ -571,6 +748,19 @@ class ForumExtension : public plugin::Plugin {
 
   bool CanPost() const { return Authenticated(); }
 
+  // Flarum 1.x only lists liker ids, so likes need the signed-in user id.
+  // Older hosts may return no user object; an empty id simply means "not
+  // liked", which is the same answer an anonymous visitor gets.
+  std::string ViewerId() const {
+    const nlohmann::json status =
+        nlohmann::json::parse(host().AuthStatus(), nullptr, false);
+    if (!status.is_object() || !status.contains("user") ||
+        !status.at("user").is_object()) {
+      return {};
+    }
+    return status.at("user").value("id", std::string{});
+  }
+
   static int Width(const nlohmann::json& query) {
     int width = query.value("width", kDefaultWidth);
     return std::clamp(width, kMinWidth, kMaxWidth);
@@ -585,6 +775,195 @@ class ForumExtension : public plugin::Plugin {
                        const nlohmann::json& view) const {
     nlohmann::json out = {{"ok", true}, {"message", message}, {"view", view}};
     return out.dump();
+  }
+
+  std::string Ops(const std::string& discussionId,
+                  const nlohmann::json& values) const {
+    if (discussionId.empty()) {
+      return Rejected(Tr("缺少帖子编号", "no discussion id", lang_));
+    }
+    const std::string action = values.value("action", std::string{});
+    const std::string postId = values.value("post", std::string{});
+    const std::string content = values.value("content", std::string{});
+    const std::string reason = Trim(values.value("reason", std::string{}));
+
+    auto thread = client_.Discussion(discussionId);
+    if (!thread.ok) return Rejected(Describe(thread.error));
+
+    const ForumPost* post = nullptr;
+    for (const auto& candidate : thread.value.posts) {
+      if (candidate.id == postId) {
+        post = &candidate;
+        break;
+      }
+    }
+
+    std::string message;
+    if (action == "profile") {
+      if (post == nullptr || post->authorId.empty()) {
+        return Rejected(Tr("这个帖子没有可用的作者资料",
+                           "This post has no author profile", lang_));
+      }
+      auto profile = client_.Profile(post->authorId);
+      if (!profile.ok) return Rejected(Describe(profile.error));
+      return Accepted(std::string{}, ProfileView(profile.value, lang_,
+                                                 discussionId,
+                                                 client_.Origin()));
+    }
+
+    if (action == "reply") {
+      if (content.empty()) {
+        return Rejected(
+            Tr("回复内容不能为空", "The reply must not be empty", lang_));
+      }
+      auto posted = client_.Reply(discussionId, content);
+      if (!posted.ok) return Rejected(Describe(posted.error));
+      message = Tr("已回复", "Replied", lang_);
+    } else if (action == "edit") {
+      if (post == nullptr) {
+        return Rejected(Tr("请选择要编辑的帖子", "Pick a post to edit", lang_));
+      }
+      if (content.empty()) {
+        return Rejected(
+            Tr("帖子内容不能为空", "The post must not be empty", lang_));
+      }
+      auto edited = client_.UpdatePost(postId, content);
+      if (!edited.ok) return Rejected(Describe(edited.error));
+      message = Tr("已保存", "Saved", lang_);
+    } else if (action == "delete") {
+      if (post == nullptr) {
+        return Rejected(
+            Tr("请选择要删除的帖子", "Pick a post to delete", lang_));
+      }
+      if (values.value("confirm", std::string{}) != "true") {
+        return Rejected(
+            Tr("请勾选“确认删除”后再提交",
+               "Tick the confirmation box before deleting", lang_));
+      }
+      auto deleted = client_.DeletePost(postId);
+      if (!deleted.ok) return Rejected(Describe(deleted.error));
+      message = Tr("已删除", "Deleted", lang_);
+    } else if (action == "like" || action == "unlike") {
+      if (post == nullptr) {
+        return Rejected(Tr("请选择帖子", "Pick a post", lang_));
+      }
+      const bool liked = action == "like";
+      auto updated = client_.SetPostLiked(postId, liked);
+      if (!updated.ok) return Rejected(Describe(updated.error));
+      message = liked ? Tr("已点赞", "Liked", lang_)
+                      : Tr("已取消点赞", "Like removed", lang_);
+    } else if (action == "report") {
+      if (post == nullptr) {
+        return Rejected(Tr("请选择要举报的帖子", "Pick a post to report", lang_));
+      }
+      const std::string effective =
+          reason.empty()
+              ? Tr("来自 Spark 桌面客户端的举报",
+                   "Reported from the Spark desktop client", lang_)
+              : reason;
+      auto reported = client_.ReportPost(postId, effective);
+      if (!reported.ok) return Rejected(Describe(reported.error));
+      message = Tr("已举报", "Reported", lang_);
+    } else if (action == "unreport") {
+      if (post == nullptr) {
+        return Rejected(
+            Tr("请选择要撤销举报的帖子", "Pick a post", lang_));
+      }
+      auto withdrawn = client_.UnreportPost(postId);
+      if (!withdrawn.ok) return Rejected(Describe(withdrawn.error));
+      message = Tr("已撤销举报", "Report withdrawn", lang_);
+    } else {
+      return Rejected(Tr("未知的帖子操作: ", "unknown post action: ", lang_) +
+                      action);
+    }
+
+    auto refreshed = client_.Discussion(discussionId);
+    if (!refreshed.ok) {
+      // Deleting the first post removes the whole discussion on Flarum.
+      if (action == "delete") {
+        auto page = client_.Discussions(PageSize());
+        if (page.ok) {
+          return Accepted(message,
+                          ListView(page.value, lang_, CanPost(),
+                                   Tr("论坛", "Forum", lang_), true));
+        }
+      }
+      return Rejected(
+          message + Tr("，但刷新失败: ", ", but refreshing failed: ", lang_) +
+          Describe(refreshed.error));
+    }
+    return Accepted(message,
+                    DetailView(refreshed.value, lang_, kDefaultWidth,
+                               CanPost(), ViewerId(), client_.Origin()));
+  }
+
+  std::string NewMessage(const nlohmann::json& values) const {
+    const std::string recipient = Trim(values.value("recipient", std::string{}));
+    const std::string title = values.value("title", std::string{});
+    const std::string content = values.value("content", std::string{});
+    if (recipient.empty()) {
+      return Rejected(
+          Tr("请输入收件人用户名", "Enter the recipient username", lang_));
+    }
+    if (title.empty() || content.empty()) {
+      return Rejected(
+          Tr("标题和内容都不能为空", "Title and content are required", lang_));
+    }
+    if (!CanPost()) {
+      return Rejected(
+          Tr("请先登录论坛", "Sign in to the forum first", lang_));
+    }
+
+    auto results = client_.SearchUsers(recipient);
+    if (!results.ok) return Rejected(Describe(results.error));
+    const std::string wanted = ToLower(recipient);
+    const ForumUser* found = nullptr;
+    for (const auto& user : results.value) {
+      if (ToLower(user.username) == wanted) {
+        found = &user;
+        break;
+      }
+    }
+    if (found == nullptr && results.value.size() == 1) {
+      found = &results.value.front();
+    }
+    if (found == nullptr || found->id.empty()) {
+      return Rejected(Tr("找不到唯一的用户: ", "No unique user found: ",
+                         lang_) +
+                      recipient);
+    }
+
+    auto created = client_.CreatePrivateDiscussion(title, content,
+                                                   {found->id});
+    if (!created.ok) return Rejected(Describe(created.error));
+
+    std::string id;
+    if (created.value.is_object() && created.value.contains("data") &&
+        created.value.at("data").is_object()) {
+      const auto& data = created.value.at("data");
+      if (data.contains("id")) {
+        if (data.at("id").is_string()) {
+          id = data.at("id").get<std::string>();
+        } else if (data.at("id").is_number_integer()) {
+          id = std::to_string(data.at("id").get<long long>());
+        }
+      }
+    }
+    if (!id.empty()) {
+      auto thread = client_.Discussion(id);
+      if (thread.ok) {
+        return Accepted(Tr("已发送", "Sent", lang_),
+                        DetailView(thread.value, lang_, kDefaultWidth, true,
+                                   ViewerId(), client_.Origin()));
+      }
+    }
+    auto page = client_.PrivateDiscussions(PageSize());
+    if (!page.ok) {
+      return Accepted(Tr("已发送", "Sent", lang_), nlohmann::json::object());
+    }
+    return Accepted(Tr("已发送", "Sent", lang_),
+                    ListView(page.value, lang_, true,
+                             Tr("私信", "Messages", lang_), false));
   }
 
   std::string Reply(const std::string& discussionId,
@@ -606,7 +985,8 @@ class ForumExtension : public plugin::Plugin {
                       Describe(thread.error));
     }
     return Accepted(Tr("已发布", "Posted", lang_),
-                    DetailView(thread.value, lang_, kDefaultWidth, true));
+                    DetailView(thread.value, lang_, kDefaultWidth, true,
+                               ViewerId(), client_.Origin()));
   }
 
   std::string Create(const std::string& title,
@@ -638,7 +1018,8 @@ class ForumExtension : public plugin::Plugin {
       auto thread = client_.Discussion(id);
       if (thread.ok) {
         return Accepted(Tr("已发布", "Posted", lang_),
-                        DetailView(thread.value, lang_, kDefaultWidth, true));
+                        DetailView(thread.value, lang_, kDefaultWidth, true,
+                                   ViewerId(), client_.Origin()));
       }
     }
     auto page = client_.Discussions(kPageSize);

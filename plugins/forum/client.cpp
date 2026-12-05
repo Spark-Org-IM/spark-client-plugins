@@ -257,6 +257,35 @@ Result<ForumUser> ForumClient::User(const std::string& id) {
   }
 }
 
+Result<ForumUserProfile> ForumClient::Profile(const std::string& id) {
+  auto r = GetJson("/api/users/" + UrlEncode(id));
+  if (!r.ok) return Result<ForumUserProfile>::Err(r.error);
+  try {
+    return Result<ForumUserProfile>::Ok(ParseForumProfile(r.value));
+  } catch (const std::exception& e) {
+    return Result<ForumUserProfile>::Err({0, "parse_error", e.what()});
+  }
+}
+
+Result<std::vector<ForumUser>> ForumClient::SearchUsers(
+    const std::string& query) {
+  auto r = GetJson("/api/users", {{"filter[q]", query},
+                                  {"page[limit]", "20"}});
+  if (!r.ok) return Result<std::vector<ForumUser>>::Err(r.error);
+  try {
+    std::vector<ForumUser> users;
+    if (r.value.is_object() && r.value.contains("data") &&
+        r.value.at("data").is_array()) {
+      for (const auto& entry : r.value.at("data")) {
+        if (entry.is_object()) users.push_back(ParseForumUser(entry));
+      }
+    }
+    return Result<std::vector<ForumUser>>::Ok(std::move(users));
+  } catch (const std::exception& e) {
+    return Result<std::vector<ForumUser>>::Err({0, "parse_error", e.what()});
+  }
+}
+
 Result<nlohmann::json> ForumClient::UpdateDiscussion(
     const std::string& id, const nlohmann::json& attributes) {
   nlohmann::json body = {
@@ -339,6 +368,71 @@ Result<nlohmann::json> ForumClient::CreateDiscussion(
        }},
   };
   return PostJson("/api/discussions", body);
+}
+
+Result<nlohmann::json> ForumClient::CreatePrivateDiscussion(
+    const std::string& title, const std::string& content,
+    const std::vector<std::string>& recipientIds) {
+  nlohmann::json recipients = nlohmann::json::array();
+  for (const auto& id : recipientIds) {
+    recipients.push_back({{"type", "users"}, {"id", id}});
+  }
+  nlohmann::json body = {
+      {"data",
+       {
+           {"type", "discussions"},
+           {"attributes", {{"title", title}, {"content", content}}},
+           {"relationships",
+            {{"recipientUsers", {{"data", recipients}}}}},
+       }},
+  };
+  return PostJson("/api/discussions", body);
+}
+
+Result<nlohmann::json> ForumClient::UpdatePost(const std::string& id,
+                                               const std::string& content) {
+  nlohmann::json body = {
+      {"data",
+       {
+           {"type", "posts"},
+           {"id", id},
+           {"attributes", {{"content", content}}},
+       }},
+  };
+  return PatchJson("/api/posts/" + UrlEncode(id), body);
+}
+
+Result<nlohmann::json> ForumClient::DeletePost(const std::string& id) {
+  return DeleteJson("/api/posts/" + UrlEncode(id));
+}
+
+Result<nlohmann::json> ForumClient::SetPostLiked(const std::string& id,
+                                                 bool liked) {
+  nlohmann::json body = {
+      {"data",
+       {
+           {"type", "posts"},
+           {"id", id},
+           {"attributes", {{"isLiked", liked}}},
+       }},
+  };
+  return PatchJson("/api/posts/" + UrlEncode(id), body);
+}
+
+Result<nlohmann::json> ForumClient::ReportPost(const std::string& id,
+                                               const std::string& reason) {
+  nlohmann::json body = {
+      {"data",
+       {
+           {"type", "flags"},
+           {"attributes", {{"reason", reason}}},
+       }},
+  };
+  return PostJson("/api/posts/" + UrlEncode(id) + "/flag", body);
+}
+
+Result<nlohmann::json> ForumClient::UnreportPost(const std::string& id) {
+  return DeleteJson("/api/posts/" + UrlEncode(id) + "/flag");
 }
 
 Result<nlohmann::json> ForumClient::RawRequest(const std::string& method,

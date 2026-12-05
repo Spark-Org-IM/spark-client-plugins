@@ -31,7 +31,7 @@
 
 | 目录 | id | 作用 | 所需权限 |
 | --- | --- | --- | --- |
-| `plugins/forum` | `forum`、`messages`、`alerts` | 论坛页面：主题列表、主题详情、回复、发新帖；私信列表/详情/回复；论坛举报通知 | 论坛账号自身的权限；论坛通知需主站账号 |
+| `plugins/forum` | `forum`、`messages`、`alerts` | 论坛页面：主题列表、主题详情、回复、发新帖；帖子操作（点赞/编辑/删除/举报/作者资料）；私信列表/详情/回复/发起私信；论坛举报通知 | 论坛账号自身的权限；论坛通知需主站账号 |
 | `plugins/platform` | `platform` | 平台页面：列表、搜索、详情、打开外链 | 无（复用主站 API） |
 | `plugins/service-source` | `service-source` | 服务源页面：查看/修改主站、状态页、论坛和 `services.json` 地址，触发同步 | 无（地址由宿主提供，不含令牌） |
 | `plugins/account` | `account`、`security`、`tokens` | 账户自助页面：资料编辑、两步验证/恢复码、个人令牌 | 主站账号，写操作需要令牌带 `profile.write` |
