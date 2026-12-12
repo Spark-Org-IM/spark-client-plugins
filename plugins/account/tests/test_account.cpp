@@ -84,21 +84,27 @@ int main() {
   if (security.at("items").size() != 3) return Fail("security items");
   if (MetaValue(security, "两步验证") != "已启用") return Fail("totp meta");
 
-  const nlohmann::json recovery =
-      spark::account_ext::SecurityDetailView(kMe, "recovery", "zh-cn");
-  const nlohmann::json* code = FieldByKey(recovery, "code");
-  if (code == nullptr) return Fail("recovery code field");
-  if (FieldByKey(recovery, "password") != nullptr) {
+  const nlohmann::json sudo_state = nlohmann::json::parse(
+      R"({"required":true,"need":2,"methods":["totp","email"],"points":0})");
+  const nlohmann::json recovery = spark::account_ext::SecurityDetailView(
+      kMe, "recovery", "zh-cn", "", sudo_state);
+  if (FieldByKey(recovery, "sudo_code") == nullptr) {
+    return Fail("recovery code field");
+  }
+  if (FieldByKey(recovery, "sudo_email_code") == nullptr) {
+    return Fail("recovery email field");
+  }
+  if (FieldByKey(recovery, "sudo_password") != nullptr) {
     return Fail("recovery must not ask for a password");
   }
   if (recovery.at("form").value("action", "") != "recovery.regenerate") {
     return Fail("recovery action");
   }
 
-  const nlohmann::json login =
-      spark::account_ext::SecurityDetailView(kMe, "login", "zh-cn");
+  const nlohmann::json login = spark::account_ext::SecurityDetailView(
+      kMe, "login", "zh-cn", "", sudo_state);
   if (login.at("form").value("action", "") != "login.set") return Fail("login action");
-  if (FieldByKey(login, "code") == nullptr) return Fail("login code field");
+  if (FieldByKey(login, "sudo_code") == nullptr) return Fail("login code field");
   const nlohmann::json* require = FieldByKey(login, "require");
   if (require == nullptr || require->value("initial", "") != "false") {
     return Fail("login initial");

@@ -12,6 +12,11 @@ spark-client-plugins (0.4.0) trixie; urgency=medium
     作者资料页也提供“发私信”表单，直接给该作者写信。
   * 验证器密钥、恢复码和新令牌明文只通过详情视图的一次性 secret_text
     字段返回（客户端 0.7.0 起支持），不在正文或日志里重复。
+  * 对齐服务端 0.17：敏感写操作（新建令牌、启用/关闭验证器、重生成恢复码、
+    切换登录两步验证）先按 `/api/v2/me/sudo.json?need=N` 检查所需分值，表单
+    里再收集密码 / 验证器代码 / 邮箱验证码并按需调用 `/me/sudo/verify`
+    升权；不够时提示继续补充，邮箱验证码可自动发送。令牌创建支持
+    `expiresDays`，列表和详情显示到期时间与“已过期”状态。
   * 新增软件包 sparkapp-extension-account，Depends:
     sparkapp-core (>= 0.7.0)。
 

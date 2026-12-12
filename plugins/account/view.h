@@ -20,14 +20,20 @@ nlohmann::json ProfileView(const nlohmann::json& me, const std::string& lang,
 // The security page is a small menu: status, authenticator, recovery codes
 // and the login-time switch each open a detail with their own form.
 nlohmann::json SecurityView(const nlohmann::json& me, const std::string& lang);
+// `sudo` is GET /api/v2/me/sudo.json?need=… (state for the gated action).
 nlohmann::json SecurityDetailView(const nlohmann::json& me,
                                   const std::string& item,
                                   const std::string& lang,
-                                  const std::string& message = {});
+                                  const std::string& message = {},
+                                  const nlohmann::json& sudo =
+                                      nlohmann::json::object());
 
 // POST /api/v2/me/totp/start → secret + otpauth URL + "enter code" form.
+// `sudo` lets the confirm step carry a factor if the elevation expired.
 nlohmann::json TotpSetupView(const nlohmann::json& payload,
-                             const std::string& lang);
+                             const std::string& lang,
+                             const nlohmann::json& sudo =
+                                 nlohmann::json::object());
 
 // One-time codes (recovery codes after enabling / regenerating). The string
 // lives in `secret_text`, which frontends show once and never log.
@@ -36,9 +42,13 @@ nlohmann::json CodesView(const nlohmann::json& payload,
 
 nlohmann::json TokensView(const nlohmann::json& payload,
                           const std::string& lang,
-                          const std::string& message = {});
+                          const std::string& message = {},
+                          const nlohmann::json& sudo =
+                              nlohmann::json::object());
 nlohmann::json TokenDetailView(const nlohmann::json& token,
-                               const std::string& lang);
+                               const std::string& lang,
+                               const nlohmann::json& sudo =
+                                   nlohmann::json::object());
 nlohmann::json TokenCreatedView(const std::string& plaintext,
                                 const std::string& lang);
 

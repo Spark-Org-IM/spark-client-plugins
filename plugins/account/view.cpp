@@ -107,6 +107,106 @@ nlohmann::json OneBlock(const std::string& text) {
   return nlohmann::json::array({Block(text)});
 }
 
+// "sudo mode" (server 0.16+): a self-write needs a 1-hour elevation, and some
+// operations ask for two points. /me/sudo.json tells us which factors this
+// account can actually use. The forms therefore carry optional factor fields
+// and the plugin verifies them before the real call; an un-elevated first
+// submit is answered with the same form plus the server's explanation.
+bool SudoRequired(const nlohmann::json& sudo) {
+  if (!sudo.is_object()) return true;  // status unknown: let the server decide
+  return sudo.value("required", false);
+}
+
+bool SudoHasMethod(const nlohmann::json& sudo, const char* name) {
+  if (!sudo.is_object() || !sudo.contains("methods")) return false;
+  const nlohmann::json& methods = sudo.at("methods");
+  if (!methods.is_array()) return false;
+  for (const auto& method : methods) {
+    if (method.is_string() && method.get<std::string>() == name) return true;
+  }
+  return false;
+}
+
+bool SudoHasCodeMethod(const nlohmann::json& sudo) {
+  return SudoHasMethod(sudo, "totp") || SudoHasMethod(sudo, "recovery_code");
+}
+
+// Form fields for one gated write. The plugin submits whichever factor the
+// user filled in through /me/sudo/verify before the real call; the server
+// answers 403 until enough points accumulate, so an empty submit just asks
+// for a factor. `sudo_email_code` is separate because a mailed code uses
+// `method: "email"` while an authenticator code does not.
+nlohmann::json SudoFields(const nlohmann::json& sudo,
+                          const std::string& lang) {
+  nlohmann::json fields = nlohmann::json::array();
+  if (!SudoRequired(sudo)) return fields;
+
+  const bool unknown = !sudo.is_object();
+  if (unknown || SudoHasMethod(sudo, "password")) {
+    fields.push_back(Field("sudo_password",
+                           Tr("当前密码（身份确认）",
+                              "Current password (confirm identity)", lang),
+                           "password", "", false));
+  }
+  if (unknown || SudoHasCodeMethod(sudo)) {
+    fields.push_back(Field("sudo_code",
+                           Tr("验证器代码 / 恢复码（身份确认）",
+                              "Authenticator / recovery code (confirm identity)",
+                              lang),
+                           "text", "", false));
+  }
+  if (SudoHasMethod(sudo, "email")) {
+    fields.push_back(Field(
+        "sudo_email_code",
+        Tr("邮箱验证码（身份确认；留空会自动发送）",
+           "Emailed code (confirm identity; sent automatically if blank)", lang),
+        "text", "", false));
+  }
+  return fields;
+}
+
+std::string SudoNote(const nlohmann::json& sudo, const std::string& lang) {
+  if (!SudoRequired(sudo)) return {};
+  if (!sudo.is_object()) {
+    return Tr("这个操作需要身份确认：请填写当前密码或验证器代码后再提交。",
+              "This action needs identity confirmation: enter the current "
+              "password or an authenticator code, then submit again.", lang);
+  }
+  const bool password = SudoHasMethod(sudo, "password");
+  const bool code = SudoHasCodeMethod(sudo);
+  const bool email = SudoHasMethod(sudo, "email");
+  if (!password && !code && !email) {
+    return Tr("这个账号只能用通行密钥 / GPG / 第三方登录确认身份，桌面端暂不"
+              "支持；请到网页完成。",
+              "This account can only confirm identity with a passkey, GPG or a "
+              "linked provider, which the desktop client does not support yet; "
+              "finish on the website.", lang);
+  }
+  const int need = sudo.contains("need") && sudo.at("need").is_number_integer()
+                       ? sudo.at("need").get<int>()
+                       : 1;
+  std::string note =
+      Tr("这个操作需要 ", "This action needs ", lang) + std::to_string(need) +
+      Tr(" 点身份确认；可用：", " points of identity confirmation; available: ",
+         lang);
+  std::string methods;
+  if (password) methods += Tr("当前密码", "current password", lang);
+  if (code) {
+    if (!methods.empty()) methods += Tr("、", ", ", lang);
+    methods += Tr("验证器代码 / 恢复码", "authenticator / recovery code", lang);
+  }
+  if (email) {
+    if (!methods.empty()) methods += Tr("、", ", ", lang);
+    methods += Tr("邮箱验证码", "emailed code", lang);
+  }
+  note += methods;
+  note += Tr("。可以一次填好再提交；只填一项时，不够会提示继续补充。",
+             ". You can fill several at once; if one is not enough, submit "
+             "again with another factor.",
+             lang);
+  return note;
+}
+
 }  // namespace
 
 nlohmann::json ErrorView(const std::string& message) {
@@ -298,7 +398,8 @@ nlohmann::json SecurityView(const nlohmann::json& me, const std::string& lang) {
 nlohmann::json SecurityDetailView(const nlohmann::json& me,
                                   const std::string& item,
                                   const std::string& lang,
-                                  const std::string& message) {
+                                  const std::string& message,
+                                  const nlohmann::json& sudo) {
   const nlohmann::json* user = UnwrapUser(me);
   if (user == nullptr) {
     return ErrorView(Tr("服务器返回了无法识别的账号资料",
@@ -315,18 +416,16 @@ nlohmann::json SecurityDetailView(const nlohmann::json& me,
                           "Two-factor is not enabled, so there are no recovery "
                           "codes yet. Add an authenticator first.", lang)}};
     }
-    nlohmann::json fields = nlohmann::json::array();
-    fields.push_back(Field("code",
-                           Tr("验证器代码或恢复码", "Authenticator or recovery code",
-                              lang),
-                           "text", "", true));
+    nlohmann::json fields = SudoFields(sudo, lang);
     nlohmann::json body = OneBlock(
-        Tr("重生成会立即作废旧的恢复码；新代码只显示一次。账号已有验证器时，"
-           "升权必须用验证器 6 位代码或一个恢复码，不能只用密码。",
+        Tr("重生成会立即作废旧的恢复码；新代码只显示一次。先用验证器代码或"
+           "恢复码确认身份，再重新生成。",
            "Regenerating invalidates the old codes at once; the new codes are "
-           "shown only once. With an authenticator enrolled, the elevation "
-           "needs its 6-digit code or a recovery code, not the password.",
+           "shown only once. Confirm with the authenticator or a recovery "
+           "code, then regenerate.",
            lang));
+    const std::string note = SudoNote(sudo, lang);
+    if (!note.empty()) body.push_back(Block(note));
     if (!message.empty()) body.push_back(Block(message));
     return {{"type", "detail"},
             {"item", item},
@@ -346,19 +445,17 @@ nlohmann::json SecurityDetailView(const nlohmann::json& me,
                           "requirement can be changed.", lang)}};
     }
     nlohmann::json fields = nlohmann::json::array();
-    fields.push_back(Field("code",
-                           Tr("验证器代码或恢复码", "Authenticator or recovery code",
-                              lang),
-                           "text", "", true));
     fields.push_back(Field("require", Tr("登录时要求", "Require at sign-in", lang),
                            "bool", BoolText(login2fa), false));
+    for (const auto& extra : SudoFields(sudo, lang)) fields.push_back(extra);
     nlohmann::json body = OneBlock(
-        Tr("关闭后密码登录不再询问验证码；验证器仍可用于敏感操作和恢复。此项需要"
-           " sudo，请用验证器 6 位代码或一个恢复码确认。",
+        Tr("关闭后密码登录不再询问验证码；验证器仍可用于敏感操作和恢复。此"
+           "项需要身份确认。",
            "When off, password sign-in stops asking for a code; the "
            "authenticator still protects sensitive actions and recovery. This "
-           "needs sudo, so confirm with the authenticator's 6-digit code or a "
-           "recovery code.", lang));
+           "needs identity confirmation.", lang));
+    const std::string note = SudoNote(sudo, lang);
+    if (!note.empty()) body.push_back(Block(note));
     if (!message.empty()) body.push_back(Block(message));
     return {
         {"type", "detail"},
@@ -386,26 +483,32 @@ nlohmann::json SecurityDetailView(const nlohmann::json& me,
                                   : Tr("未启用", "Not enabled", lang))})},
   };
   if (totp) {
-    fields.push_back(Field("password", Tr("当前密码", "Current password", lang),
-                           "password", "", true));
+    for (const auto& extra : SudoFields(sudo, lang)) fields.push_back(extra);
     view["body"] = OneBlock(
-        Tr("关闭后验证器会被移除，恢复码同时作废。需要当前密码确认。",
+        Tr("关闭后验证器会被移除，恢复码同时作废。关闭属于安全策略变更，需要"
+           "更高的身份确认；一项不够时会提示再补充一种方式。",
            "Disabling removes the authenticator and invalidates the recovery "
-           "codes. Confirm with the current password.", lang));
+           "codes. It is a security-policy change and needs a higher identity "
+           "check; if one factor is not enough, add another and submit again.",
+           lang));
+    const std::string note = SudoNote(sudo, lang);
+    if (!note.empty()) view["body"].push_back(Block(note));
     view["form"] = Form("totp.disable",
                         Tr("关闭两步验证", "Disable two-factor", lang),
                         std::move(fields), item);
   } else {
-    fields.push_back(
-        Field("password", Tr("当前密码（可选）", "Current password (optional)",
-                             lang),
-              "password", "", false));
+    for (const auto& extra : SudoFields(sudo, lang)) {
+      fields.push_back(extra);
+    }
     view["body"] = OneBlock(
         Tr("开始后会显示一次密钥和一个 otpauth 链接，把它加到验证器，再输入验证器"
-           "生成的 6 位代码确认。",
+           "生成的 6 位代码确认。首次启用属于安全策略变更，需要先确认身份。",
            "Starting shows a secret and an otpauth link once. Add it to an "
            "authenticator, then confirm with the 6-digit code the "
-           "authenticator generates.", lang));
+           "authenticator generates. First-time enrolment is a security "
+           "policy change, so identity must be confirmed first.", lang));
+    const std::string note = SudoNote(sudo, lang);
+    if (!note.empty()) view["body"].push_back(Block(note));
     view["form"] = Form("totp.start",
                         Tr("添加验证器", "Add authenticator", lang),
                         std::move(fields), item);
@@ -415,7 +518,8 @@ nlohmann::json SecurityDetailView(const nlohmann::json& me,
 }
 
 nlohmann::json TotpSetupView(const nlohmann::json& payload,
-                             const std::string& lang) {
+                             const std::string& lang,
+                             const nlohmann::json& sudo) {
   const std::string secret = Text(payload, "secret");
   const std::string uri = Text(payload, "otpauthUrl");
   if (secret.empty()) {
@@ -427,15 +531,22 @@ nlohmann::json TotpSetupView(const nlohmann::json& payload,
   nlohmann::json fields = nlohmann::json::array();
   fields.push_back(Field("code", Tr("验证器代码", "Authenticator code", lang),
                          "text", "", true));
+  // Usually the elevation from totp.start still covers the confirm step. If
+  // it lapsed, these fields let the user elevate again without losing the
+  // freshly generated secret.
+  for (const auto& extra : SudoFields(sudo, lang)) fields.push_back(extra);
+  nlohmann::json body = OneBlock(
+      Tr("把下面的密钥或 otpauth 链接加入验证器，然后输入验证器"
+         "当前显示的 6 位代码。",
+         "Add the secret or the otpauth link below to your "
+         "authenticator, then enter the 6-digit code it shows.",
+         lang));
+  const std::string note = SudoNote(sudo, lang);
+  if (!note.empty()) body.push_back(Block(note));
   return {{"type", "detail"},
           {"item", "totp"},
           {"title", Tr("两步验证", "Two-factor authentication", lang)},
-          {"body", OneBlock(
-                       Tr("把下面的密钥或 otpauth 链接加入验证器，然后输入验证器"
-                          "当前显示的 6 位代码。",
-                          "Add the secret or the otpauth link below to your "
-                          "authenticator, then enter the 6-digit code it shows.",
-                          lang))},
+          {"body", std::move(body)},
           {"secret_text", hidden},
           {"form", Form("totp.enable",
                         Tr("确认验证器代码", "Confirm authenticator code", lang),
@@ -465,7 +576,8 @@ nlohmann::json CodesView(const nlohmann::json& payload,
 
 nlohmann::json TokensView(const nlohmann::json& payload,
                           const std::string& lang,
-                          const std::string& message) {
+                          const std::string& message,
+                          const nlohmann::json& sudo) {
   nlohmann::json items = nlohmann::json::array();
   const nlohmann::json* list = nullptr;
   if (payload.is_object() && payload.contains("tokens") &&
@@ -492,10 +604,16 @@ nlohmann::json TokensView(const nlohmann::json& payload,
       if (!used.empty()) {
         subtitle += Tr(" · 最近使用 ", " · last used ", lang) + used;
       }
+      const std::string expires = Text(token, "expires_at");
+      if (!expires.empty()) {
+        subtitle += Tr(" · 到期 ", " · expires ", lang) + expires;
+      }
       nlohmann::json item = {
           {"id", id}, {"title", label}, {"subtitle", subtitle}};
       if (!Flag(token, "active", true)) {
         item["badge"] = Tr("已撤销", "revoked", lang);
+      } else if (Flag(token, "expired", false)) {
+        item["badge"] = Tr("已过期", "expired", lang);
       } else if (Text(token, "kind") == "service") {
         item["badge"] = Tr("服务", "service", lang);
       }
@@ -506,11 +624,18 @@ nlohmann::json TokensView(const nlohmann::json& payload,
   nlohmann::json fields = nlohmann::json::array();
   fields.push_back(Field("label", Tr("令牌名称", "Token label", lang), "text",
                          "", true));
+  fields.push_back(Field("expiresDays",
+                         Tr("有效期（天数，留空 = 永不过期）",
+                            "Lifetime in days (blank = never expires)", lang),
+                         "text", "", false));
+  for (const auto& extra : SudoFields(sudo, lang)) fields.push_back(extra);
 
   nlohmann::json body = OneBlock(
       Tr("新建令牌的明文只显示一次；列表里永远只有元数据。",
          "A new token's plaintext is shown only once; the list only ever "
          "carries metadata.", lang));
+  const std::string note = SudoNote(sudo, lang);
+  if (!note.empty()) body.push_back(Block(note));
   if (!message.empty()) body.push_back(Block(message));
 
   return {{"type", "list"},
@@ -522,7 +647,9 @@ nlohmann::json TokensView(const nlohmann::json& payload,
 }
 
 nlohmann::json TokenDetailView(const nlohmann::json& token,
-                               const std::string& lang) {
+                               const std::string& lang,
+                               const nlohmann::json& sudo) {
+  (void)sudo;  // revoke needs no sudo; the parameter keeps the call uniform
   if (!token.is_object()) {
     return ErrorView(Tr("找不到这个令牌", "That token was not found", lang));
   }
@@ -531,9 +658,15 @@ nlohmann::json TokenDetailView(const nlohmann::json& token,
   AddMeta(meta, Tr("类型", "Kind", lang), Text(token, "kind"));
   AddMeta(meta, Tr("创建时间", "Created", lang), Text(token, "created_at"));
   AddMeta(meta, Tr("最近使用", "Last used", lang), Text(token, "last_used_at"));
+  const std::string expires = Text(token, "expires_at");
+  AddMeta(meta, Tr("到期时间", "Expires", lang),
+          expires.empty() ? Tr("永不过期", "never", lang) : expires);
+  const bool usable = Flag(token, "usable", Flag(token, "active", true));
   AddMeta(meta, Tr("状态", "Status", lang),
-          Flag(token, "active", true) ? Tr("有效", "active", lang)
-                                      : Tr("已撤销", "revoked", lang));
+          usable ? Tr("有效", "usable", lang)
+                 : (Flag(token, "active", true)
+                        ? Tr("已过期", "expired", lang)
+                        : Tr("已撤销", "revoked", lang)));
   if (token.contains("scopes") && token.at("scopes").is_array()) {
     std::string scopes;
     for (const auto& scope : token.at("scopes")) {
