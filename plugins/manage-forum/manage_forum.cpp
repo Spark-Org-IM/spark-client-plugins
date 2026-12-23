@@ -283,9 +283,18 @@ class ForumManagePlugin : public spark::plugin::Plugin {
     const std::string title = Trim(values.value("title", std::string{}));
     if (!title.empty()) attributes["title"] = title;
 
-    const char* flags[] = {"sticky", "locked", "hidden"};
-    for (const char* key : flags) {
-      const std::string raw = Trim(values.value(key, std::string{}));
+    // The action fields keep the friendly names, while Flarum's JSON:API
+    // expects the serialized attributes isSticky / isLocked / isHidden.
+    const struct {
+      const char* field;
+      const char* attribute;
+    } flags[] = {
+        {"sticky", "isSticky"},
+        {"locked", "isLocked"},
+        {"hidden", "isHidden"},
+    };
+    for (const auto& flag : flags) {
+      const std::string raw = Trim(values.value(flag.field, std::string{}));
       if (raw.empty()) continue;
       bool value = false;
       if (raw == "true" || raw == "1" || raw == "yes" || raw == "on") {
@@ -294,9 +303,9 @@ class ForumManagePlugin : public spark::plugin::Plugin {
                  raw == "off") {
         value = false;
       } else {
-        return Fail(std::string(key) + " 需要 true 或 false");
+        return Fail(std::string(flag.field) + " 需要 true 或 false");
       }
-      attributes[key] = value;
+      attributes[flag.attribute] = value;
     }
     if (attributes.empty()) return Fail("没有需要修改的字段");
 
@@ -325,10 +334,46 @@ class ForumManagePlugin : public spark::plugin::Plugin {
   static std::string Forward(const std::string& response) {
     const json parsed = json::parse(response, nullptr, false);
     if (parsed.is_discarded()) return Fail("服务端返回了无效的 JSON");
-    if (parsed.is_object() && parsed.contains("error")) {
-      const auto& error = parsed.at("error");
-      return Fail(
-          error.value("message", error.value("code", std::string("请求失败"))));
+    if (parsed.is_object()) {
+      auto text = [](const json& object, const char* key) -> std::string {
+        if (!object.is_object() || !object.contains(key)) return {};
+        const json& value = object.at(key);
+        return value.is_string() ? value.get<std::string>() : std::string{};
+      };
+      // The host wraps upstream failures as {"error":{...}} (and a few old
+      // paths use a plain string), while an unwrapped Flarum reply is
+      // {"errors":[{code,detail,title}]}. Both are failures.
+      if (parsed.contains("error")) {
+        const auto& error = parsed.at("error");
+        std::string message;
+        if (error.is_object()) {
+          message = text(error, "message");
+          if (message.empty()) message = text(error, "code");
+        } else if (error.is_string()) {
+          message = error.get<std::string>();
+        }
+        if (message.empty()) message = "请求失败";
+        return Fail(message);
+      }
+      if (parsed.contains("errors")) {
+        const auto& errors = parsed.at("errors");
+        if (errors.is_array() && !errors.empty()) {
+          const auto& first = errors.front();
+          std::string message;
+          if (first.is_object()) {
+            message = text(first, "detail");
+            if (message.empty()) message = text(first, "title");
+            if (message.empty()) message = text(first, "code");
+          } else if (first.is_string()) {
+            message = first.get<std::string>();
+          }
+          if (message.empty()) message = "请求失败";
+          return Fail(message);
+        }
+        if (!errors.is_array() && !errors.is_null()) {
+          return Fail("请求失败");
+        }
+      }
     }
     return Ok("完成");
   }

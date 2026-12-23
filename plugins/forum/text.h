@@ -32,8 +32,14 @@ std::string ToLower(std::string s);
 
 std::string DecodeHtmlEntities(const std::string& input);
 
-// Collapses HTML block tags into blank-line separated plain text.
+// Collapses HTML block tags into blank-line separated plain text. Links keep
+// their target as Markdown, images keep their URL, and entities are decoded.
 std::string StripHtml(const std::string& html);
+
+// Turns Flarum's rendered HTML back into Markdown for the post editor. Mirrors
+// the Android client's HtmlToMarkdown semantics: headings, emphasis, links,
+// images, lists, quotes, code and line breaks survive an edit round trip.
+std::string HtmlToMarkdown(const std::string& html);
 
 // Picks the English string when `lang` starts with "en", the Chinese one
 // otherwise. A local copy of the core's Tr(): an extension cannot link

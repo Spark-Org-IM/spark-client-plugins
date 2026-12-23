@@ -16,9 +16,9 @@
 | 主题详情 | `GET /api/discussions/{id}` | 解析 `included` 里的帖子和用户，正文转纯文本 |
 | 回复 | `POST /api/posts` | 表单只在论坛已登录时出现 |
 | 发新帖 | `POST /api/discussions` | 暂不带标签；标签写入仍用 `manage-forum` |
-| 私信列表 | `GET /api/discussions?filter[q]=is:private` | FoF Byōbu 的 `is:private` 搜索词，复用主题列表 |
+| 私信列表 | `GET /api/discussions?filter[q]=is:private` | FoF Byōbu 的 `is:private` 搜索词，复用主题列表；直接查询为空时回退普通列表并按 `isPrivateDiscussion` 过滤 |
 | 私信详情 / 回复 | `GET /api/discussions/{id}`、`POST /api/posts` | 与公开主题同构；详情显示“私信 / 类型 / 参与者” |
-| 论坛举报通知 | `GET /api/v2/notices.json?scope=center`（主站） | 只取桥接导入的 `event=forum.flag`，详情给“打开链接”入口直达讨论 |
+| 论坛举报通知 | `GET /api/v2/notices.json?scope=center`（主站） | 只取桥接导入的 `event=forum.flag`；列表与详情都按 `limit <= 100` 持续翻页直到找到目标或 `hasMore=false`，详情给“打开链接”入口直达讨论 |
 | 登录态 | 宿主 `auth_status` | 未登录时隐藏发帖/回复表单，私信页给出登录提示 |
 | 论坛地址 | 宿主设置里的 `forum` | 只用来拼接 `/d/{slug}` 外链，令牌由宿主保管 |
 
@@ -33,7 +33,9 @@ GET /api/discussions
 ```
 
 服务端把结果限定为当前登录用户参与的讨论。游客调用时 `is:private` 搜索词会被
-跳过，结果等同于公开列表，所以扩展先检查登录态，未登录直接返回提示。
+跳过，结果等同于公开列表，所以扩展先检查登录态，未登录直接返回提示。部分
+论坛忽略 `is:private` 或首屏为空时，按 Android 0.5.6 的语义回退到普通主题列表，
+只保留 `isPrivateDiscussion=true` 的行；后续分页游标也继续过滤。
 
 论坛举报通知不走 Flarum 的 `/api/notifications`，而是读主站通知中心：
 
@@ -48,20 +50,22 @@ GET /api/v2/notices.json?scope=center&limit=20&offset=0
 `url` 字段提供“打开链接/打开讨论”。这个请求走宿主的 `"api"` 服务，需要
 Spark ORG 主站账号；论坛令牌不参与。主站对匿名调用返回的是公开公告而不是
 401，所以扩展在首屏没有举报行时会再请求一次 `/api/v2/me.json`，未登录就给出
-登录提示，而不是显示空列表。普通公告可能占满一页，扩展会向后多看最多 3 页，
-把夹在公告之间的举报找出来；游标仍然按服务端 `offset + limit` 前进。普通站点
-公告仍由 home 扩展的“通知”页展示，两个页面按 `event` 分开，不互相重复。
+登录提示，而不是显示空列表。主站的 `limit` 只接受 1–100，扩展统一用每页 20
+行；普通公告可能占满多页，列表会持续向后翻到出现举报行或 `hasMore=false`，
+并设置扫描页数上限防止服务端游标异常导致无限循环。没有按 id 查询的接口，详情
+页同样分页查找目标行直到找到或 `hasMore=false`。普通站点公告仍由 home 扩展的
+“通知”页展示，两个页面按 `event` 分开，不互相重复。
 
-## 2. 已安装但还没接入
+## 2. 部分接入或尚未接入
 
 | 能力 | 现状 | 没接的原因 |
 | --- | --- | --- |
-| 点赞 | `PATCH /api/posts/{id}` + `attributes.isLiked` | 视图文档的详情页只有一个 `form`，快捷键 context 也只有讨论 id，没有“当前选中的帖子”。需要宿主先提供逐帖操作能力，见 §4 |
-| 举报 / 撤销举报 | `POST /api/flags`、`DELETE /api/posts/{id}/flags` | 同上，必须先能选中某个帖子；另外需要 `discussion.viewFlags` 权限 |
+| 点赞 | `PATCH /api/posts/{id}` + `attributes.isLiked` | 已通过详情页 `ops` 表单接入；已登录时按 viewer 的点赞状态只显示“点赞”或“取消点赞”之一，逐帖选择仍受单表单限制，见 §4 |
+| 举报 / 撤销举报 | `POST /api/flags`、`DELETE /api/posts/{id}/flags` | 举报按当前帖子 `canFlag` 显示；撤销举报仍保留 `ops` 提交动作，但表单不静态并列“举报/撤销举报”；另外需要 `discussion.viewFlags` 权限 |
 | Flarum 个人通知 | `GET /api/notifications` | 返回的 `content` 是每种通知自己的 JSON 数据（点赞、提及、byobu 回复等类型各不同），不是可直接显示的文本；Flarum 前端按 `contentType` 分别渲染。主站通知中心只覆盖桥接导入的举报，不能代替这部分，仍需逐类型映射和从 subject 反查讨论 |
 | 标记 Flarum 通知已读 | `PATCH /api/notifications/read` | 依赖上面的个人通知列表；“全部已读”没有撤销，先不单独做。主站通知中心的 `dismiss` / `read-all` 也只服务它自己的通知，本次未接 |
-| 新建私信 | `POST /api/discussions` + `recipientUsers` | 需要先搜索并选择收件人，论坛当前也还没给普通用户 `canStartPrivateDiscussion` 权限（游客响应为 `false`） |
-| 编辑 / 删除自己的帖子 | `PATCH /api/posts/{id}`、`DELETE /api/posts/{id}` | 需要逐帖操作；删除后的列表回退和确认流程也要宿主配合 |
+| 新建私信 | `POST /api/discussions` + `recipientUsers` | 已接入按精确用户名查找后发送；只有一个模糊结果时不直接发送，要求精确匹配或后续由宿主提供收件人选择器，论坛当前也还没给普通用户 `canStartPrivateDiscussion` 权限（游客响应为 `false`） |
+| 编辑 / 删除自己的帖子 | `PATCH /api/posts/{id}`、`DELETE /api/posts/{id}` | 已接入详情页 `ops` 表单；编辑内容预填为根据 `contentHtml` 转回的 Markdown，按当前帖子 `canEdit`/`canDelete` 过滤，删除仍需勾选确认；空正文会报错且不覆盖原内容 |
 | 标签筛选 | `GET /api/discussions?filter[tag]=...`、`GET /api/tags` | 标签已经显示在列表和详情里；单独的标签页不是本次缺口，且需要新的列表入口 |
 | 审批 / 待审 | `isApproved` 已解析 | 当前只在数据里保留，没有“待审”入口；发帖后是否进入审核由论坛策略决定 |
 | 订阅 / 提及 / emoji / 昵称 | 服务器已装 | 昵称通过 `displayName` 已显示；提及和订阅目前只通过通知体现；emoji 和 markdown 在 HTML 转纯文本时按普通文本处理 |
@@ -90,14 +94,13 @@ Spark ORG 主站账号；论坛令牌不参与。主站对匿名调用返回的�
 
 ## 4. 需要宿主新增的能力（本次没有自行加 API）
 
-- **逐帖操作**：详情视图目前只能挂一个 `form`，页面快捷键的 context 只有
-  `page` / `item`（`item` 是讨论 id）。点赞、举报、编辑、删除都需要“选中某条
-  回复”并以帖子 id 调用插件。可选做法：
-  - 在 `detail` 的 `body` 块上增加可选的帖子 id / 动作，或
-  - 允许多个 `form`，或
-  - 在快捷键 context 里带上选中的帖子 id。
+- **逐帖操作 / 按帖子动态刷新表单**：详情视图目前只能挂一个 `form`，页面快捷
+  键的 context 只有 `page` / `item`（`item` 是讨论 id）。插件用 `ops` 表单的
+  `post` 下拉框选择目标帖子，表单选项按默认帖子（首条回复）的真实权限与 viewer
+  点赞状态生成：已点赞只显示取消点赞、未点赞只显示点赞，编辑/删除/举报按
+  `canEdit`/`canDelete`/`canFlag` 过滤；编辑内容预填 Flarum `contentHtml` 按
+  安卓 `HtmlToMarkdown` 语义还原的 Markdown。若宿主以后能在切换目标帖子时重算
+  表单，或支持逐帖菜单/多个 `form`/快捷键 context 带帖子 id，就能避免切换
+  `post` 后动作选项仍是首帖状态。
 - **字段为空的动作表单**：如果以后要做“通知全部已读”，宿主需要接受没有字段
   的表单；目前 `form.fields` 是主要输入方式，本次不依赖它。
-
-在这些能力落地前，把点赞/举报硬塞进一个“输入帖子 ID”的文本表单会破坏现有
-页面结构，所以只记录，不在扩展里另造一套 API。

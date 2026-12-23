@@ -18,9 +18,9 @@ nlohmann::json NoticeDetailView(const nlohmann::json& payload,
                                 const std::string& id, const std::string& lang);
 
 // The notification centre (/api/v2/notices.json?scope=center) is the signed-in
-// history: broadcasts and personal notices, read state and pagination. Writes
-// (mark all read / dismiss one personal notice) are wired in SubmitJson; the
-// announcement page itself stays read-only.
+// history: broadcasts and targeted notices with read/done/snooze state and
+// pagination. Writes (mark all read and per-notice state actions) are wired in
+// SubmitJson; the announcement page itself stays read-only.
 nlohmann::json NoticesCenterView(const nlohmann::json& payload,
                                  const std::string& lang);
 

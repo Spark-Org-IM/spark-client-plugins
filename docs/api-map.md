@@ -114,12 +114,12 @@ home-news 的 add/remove/reorder。宿主从 0.6.6 起提供带 header 的请求
 | 能力 | Flarum 端点 | 状态 |
 | --- | --- | --- |
 | 主题列表 / 详情 / 发帖 / 回复 | `GET/POST /api/discussions`、`/api/posts` | `forum` 扩展 |
-| 置顶 / 锁定 / 隐藏 | `PATCH /api/discussions/{id}` | `manage-forum` 动作 |
+| 置顶 / 锁定 / 隐藏 | `PATCH /api/discussions/{id}` | `manage-forum` 动作（属性 `isSticky` / `isLocked` / `isHidden`） |
 | 删除主题 | `DELETE /api/discussions/{id}` | `manage-forum` 动作 |
 | 举报队列 | `GET /api/flags` | `manage-forum` 页面（0.3.0+） |
 | 举报详情 | `GET /api/posts/{id}?include=flags,flags.user,user,discussion` | 同上 |
 | 处理举报（删除该帖全部举报标记） | `DELETE /api/posts/{id}/flags` | 同上，需输入帖子编号确认 |
-| 编辑 / 删除单个帖子 | `PATCH/DELETE /api/posts/{id}` | 未接：`forum` 扩展只读，`manage-forum` 只删主题 |
+| 编辑 / 删除单个帖子 | `PATCH/DELETE /api/posts/{id}` | `forum` 扩展详情页 `ops` 表单（按帖子权限与点赞状态生成，编辑预填 Markdown） |
 | 用户封禁列表 | `GET /api/users?filter[suspended]=1` | 未接：需要 `searchUsers` + `user.suspend`，默认仅管理员 |
 | 封禁 / 解封用户 | `PATCH /api/users/{id}` + `suspendedUntil` | 未接：高影响写操作，需要用户查找与二次确认 |
 | 审核队列 | 取决于 `flarum-approval` 的过滤端点 | 未接：实测未确认列表端点 |
@@ -144,7 +144,8 @@ home-news 的 add/remove/reorder。宿主从 0.6.6 起提供带 header 的请求
   `detail` / `title`；宿主会包装成
   `{"error":{"status","code","message"}}`，其中 `message` 可能是整段原始
   JSON。`manage-forum` 因此优先按 `code` 给本地化提示，不把原始 JSON
-  展示给用户。
+  展示给用户；动作的 `Forward()` 同时把顶层 `error`（对象或字符串）与非空
+  `errors` 数组判为失败，不再误报成功。
 - 帖子的 `contentPlain` 属性本论坛没有；`contentHtml` 与 `content` 都在。
   `manage-forum` 用 `contentHtml` 转纯文本，不依赖 `contentPlain`。
 - 被举报私信的可见性由论坛权限

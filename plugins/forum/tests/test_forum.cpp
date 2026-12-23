@@ -1,9 +1,11 @@
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
+#include "common/text.h"
 #include "forum/models.h"
 #include "forum/text.h"
 #include "forum/view.h"
@@ -25,6 +27,13 @@ void Check(bool condition, const char* expression, int line) {
 using namespace spark::forum_ext;
 
 int main() {
+  // Pin the test process to UTC+8 so UTC -> local formatting is deterministic
+  // and actually verifies conversion instead of matching the host time zone.
+#if !defined(_WIN32)
+  setenv("TZ", "UTC-8", 1);
+  tzset();
+#endif
+
   // Forum / Flarum JSON:API parsing -----------------------------------------
   {
     const auto list = nlohmann::json::parse(R"({
@@ -126,7 +135,50 @@ int main() {
     CHECK(page.items[1].privateDiscussion);
     CHECK(page.items[1].canReply);
     CHECK(page.items[1].participantCount == 2);
-    CHECK(FormatForumDate(page.items[0].lastPostedAt) == "2026-10-08 09:30");
+    CHECK(FormatForumDate(page.items[0].lastPostedAt) == "2026-10-08 17:30");
+    CHECK(FormatForumDate("2026-10-08T09:30:00+08:00") ==
+          "2026-10-08 09:30");
+    CHECK(FormatForumDate("2026-10-07T20:00:00Z") == "2026-10-08 04:00");
+    CHECK(spark::plugin_common::FormatDate("2026-10-08T09:30:00+00:00",
+                                           "minute") ==
+          "2026-10-08 17:30");
+    CHECK(spark::plugin_common::FormatDate("2026-10-08T09:30:00+00:00",
+                                           "day") ==
+          "2026-10-08");
+
+    // The author label and authorId must come from the same relationship:
+    // `user` wins over `lastPostedUser`.
+    {
+      const auto authored = ParseForumDiscussions(nlohmann::json::parse(R"({
+        "data": [{
+          "type": "discussions",
+          "id": "12",
+          "attributes": {"title": "作者一致"},
+          "relationships": {
+            "user": {"data": {"type": "users", "id": "2"}},
+            "lastPostedUser": {"data": {"type": "users", "id": "3"}}
+          }
+        }, {
+          "type": "discussions",
+          "id": "13",
+          "attributes": {"title": "仅最后回复者"},
+          "relationships": {
+            "lastPostedUser": {"data": {"type": "users", "id": "3"}}
+          }
+        }],
+        "included": [
+          {"type": "users", "id": "2",
+           "attributes": {"username": "alice", "displayName": "Alice"}},
+          {"type": "users", "id": "3",
+           "attributes": {"username": "bob", "displayName": "Bob"}}
+        ]
+      })"));
+      CHECK(authored.items.size() == 2);
+      CHECK(authored.items[0].author == "Alice");
+      CHECK(authored.items[0].authorId == "2");
+      CHECK(authored.items[1].author == "Bob");
+      CHECK(authored.items[1].authorId == "3");
+    }
 
     const auto thread_json = nlohmann::json::parse(R"({
       "data": {
@@ -312,11 +364,43 @@ int main() {
     CHECK(StripHtml("a<br>b") == "a\nb");
     CHECK(StripHtml("<p>Hello &amp; <b>world</b></p><p>Second</p>") ==
           "Hello & world\n\nSecond");
+    CHECK(StripHtml("<p>See <a href=\"https://x.test/a?x=1&amp;y=2\">site</a></p>") ==
+          "See [site](https://x.test/a?x=1&y=2)");
+    CHECK(StripHtml("<p><img src=\"https://x.test/i.png\" alt=\"pic\"></p>") ==
+          "![pic](https://x.test/i.png)");
+    CHECK(DecodeHtmlEntities("a&nbsp;b &mdash; &copy; &hellip; &quot;x&quot; &apos;") ==
+          "a b \xE2\x80\x94 \xC2\xA9 \xE2\x80\xA6 \"x\" '");
+    CHECK(DecodeHtmlEntities("&#20320;&#x597D;") == "你好");
+
     CHECK(DisplayWidth("abc") == 3);
     CHECK(DisplayWidth("中文") == 4);
     CHECK(Tr("中文", "English", "en-us") == "English");
     CHECK(Tr("中文", "English", "zh-cn") == "中文");
     CHECK(Trim("  x  ") == "x");
+  }
+
+  // HTML -> Markdown for prefilled post editing -----------------------------
+  {
+    CHECK(HtmlToMarkdown(
+              "<h2>Title</h2><p><strong>bold</strong> and <em>it</em> and "
+              "<del>gone</del></p>") ==
+          "## Title\n\n**bold** and *it* and ~~gone~~");
+    CHECK(HtmlToMarkdown("<p>See <a href=\"https://x.test\">site</a> and "
+                         "<img src=\"https://x.test/i.png\" alt=\"pic\"></p>") ==
+          "See [site](https://x.test) and ![pic](https://x.test/i.png)");
+    CHECK(HtmlToMarkdown("<ul><li>one</li><li>two <strong>bold</strong></li></ul>") ==
+          "- one\n- two **bold**");
+    CHECK(HtmlToMarkdown("<blockquote><p>quoted</p></blockquote>") ==
+          "> quoted");
+    CHECK(HtmlToMarkdown("<pre><code class=\"language-cpp\">int x = 1;</code></pre>") ==
+          "```cpp\nint x = 1;\n```");
+    CHECK(HtmlToMarkdown("<p>inline <code>x &lt; y</code></p>") ==
+          "inline `x < y`");
+    CHECK(HtmlToMarkdown("<p>line1<br>line2</p>") == "line1\nline2");
+    CHECK(HtmlToMarkdown("<p><strong>bold</strong> text</p>") ==
+          "**bold** text");
+    CHECK(HtmlToMarkdown("<p>text <strong>bold</strong></p>") ==
+          "text **bold**");
   }
 
   if (g_failures != 0) {

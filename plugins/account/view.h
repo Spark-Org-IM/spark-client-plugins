@@ -47,10 +47,32 @@ nlohmann::json TokensView(const nlohmann::json& payload,
                               nlohmann::json::object());
 nlohmann::json TokenDetailView(const nlohmann::json& token,
                                const std::string& lang,
-                               const nlohmann::json& sudo =
-                                   nlohmann::json::object());
+                               const nlohmann::json& sudo = nlohmann::json::object(),
+                               long long now = 0);
 nlohmann::json TokenCreatedView(const std::string& plaintext,
                                 const std::string& lang);
+
+// Phone approvals (server 0.18): pending browser requests for the signed-in
+// account's App side. The list payload is GET /api/v2/me/approvals.json.
+nlohmann::json ApprovalsView(const nlohmann::json& payload,
+                             const std::string& lang,
+                             const std::string& message = {});
+nlohmann::json ApprovalDetailView(const nlohmann::json& approval,
+                                  const std::string& lang,
+                                  const std::string& message = {});
+
+// Webhooks (/api/v2/me/hooks.json): inbound hooks receive pushes from
+// scripts/phones, outbound hooks forward notices to an HTTP endpoint. The
+// credential (inbound token / outbound signing secret) is returned once by
+// the create call and rendered in `secret_text`.
+nlohmann::json HooksView(const nlohmann::json& payload,
+                         const std::string& lang,
+                         const std::string& message = {});
+nlohmann::json HookDetailView(const nlohmann::json& hook,
+                              const std::string& lang,
+                              const std::string& message = {});
+nlohmann::json HookCreatedView(const nlohmann::json& payload,
+                               const std::string& lang);
 
 // Shared helpers (also used by plugin.cpp and the unit test).
 
@@ -65,6 +87,27 @@ std::string BoolText(bool value);
 // Finds one token by id in a /me/tokens.json document; null when absent.
 const nlohmann::json* FindToken(const nlohmann::json& payload,
                                 const std::string& id);
+
+// Finds one pending approval by id in /me/approvals.json; null when absent.
+const nlohmann::json* FindApproval(const nlohmann::json& payload,
+                                   const std::string& id);
+
+// Finds one webhook by id in /me/hooks.json; null when absent.
+const nlohmann::json* FindHook(const nlohmann::json& payload,
+                               const std::string& id);
+
+// Only positive numeric ids may be interpolated into request paths.
+bool IsNumericId(const std::string& id);
+
+// Normalizes a 2-hex consent code (case/whitespace insensitive); empty when
+// the input is not a valid code.
+std::string NormalizeApprovalCode(const std::string& code);
+
+// Builds the partial `visibility` object for POST /api/v2/me from the profile
+// form values by diffing against the current user's visibility. Missing form
+// fields are ignored, and unchanged keys are omitted.
+nlohmann::json VisibilityChanges(const nlohmann::json& me,
+                                 const nlohmann::json& values);
 
 // "recovery_codes" / "codes" (array or whitespace-separated string), joined
 // one per line. Used for both TOTP enable and recovery regeneration.

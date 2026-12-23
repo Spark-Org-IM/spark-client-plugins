@@ -128,32 +128,51 @@ int main() {
     return Fail("en-us title");
   }
 
-  // Notification centre: mixed broadcast/personal rows, read state, page size
-  // meta and the one-click mark-all form.
+  // Notification centre: broadcast/targeted rows, state labels, page meta
+  // and the one-click mark-all form.
+  const nlohmann::json kCenterStates = nlohmann::json::parse(R"({
+    "notices": [
+      {"id": 10, "title": "群组提醒", "body": "组内活动", "level": "info",
+       "target": "group", "read": false, "done": false,
+       "snoozedUntil": null, "createdAt": "2026-12-03 10:00:00"},
+      {"id": 9, "title": "已完成事项", "body": "已处理", "level": "info",
+       "target": "mixed", "read": true, "done": true,
+       "snoozedUntil": null, "createdAt": "2026-12-03 09:00:00"},
+      {"id": 8, "title": "推迟事项", "body": "稍后", "level": "info",
+       "target": "user", "read": false, "done": false,
+       "snoozedUntil": "2026-12-04 08:00:00",
+       "createdAt": "2026-12-03 08:00:00"}
+    ],
+    "unread": 3, "hasMore": true, "limit": 50, "offset": 0})");
   const nlohmann::json center =
-      spark::home_ext::NoticesCenterView(kCenter, "zh-cn");
+      spark::home_ext::NoticesCenterView(kCenterStates, "zh-cn");
   if (center.value("type", "") != "list") return Fail("center type");
   if (center.value("title", "") != "个人通知（3 条未读）") {
     return Fail("center unread title");
   }
-  if (center.at("items").size() != 2) return Fail("center items");
-  if (center.value("next", "") != "2") return Fail("center next");
+  if (center.at("items").size() != 3) return Fail("center items");
+  if (center.value("next", "") != "50") return Fail("center next");
   if (!center.contains("form") ||
       center.at("form").value("action", "") != "read-all") {
     return Fail("center read-all form");
   }
 
-  const auto& broadcast = center.at("items").at(0);
-  if (broadcast.value("subtitle", "").rfind("公告 · ", 0) != 0) {
-    return Fail("center broadcast prefix");
+  const auto& group = center.at("items").at(0);
+  if (group.value("subtitle", "").rfind("群组 · ", 0) != 0) {
+    return Fail("center group prefix");
   }
-  if (broadcast.contains("badge")) return Fail("read row has no badge");
+  if (group.value("badge", "") != "未读") return Fail("center unread badge");
 
-  const auto& personal = center.at("items").at(1);
-  if (personal.value("subtitle", "").rfind("个人 · ", 0) != 0) {
-    return Fail("center personal prefix");
+  const auto& done = center.at("items").at(1);
+  if (done.value("subtitle", "").rfind("用户与群组 · ", 0) != 0) {
+    return Fail("center mixed prefix");
   }
-  if (personal.value("badge", "") != "未读") return Fail("center unread badge");
+  if (done.value("badge", "") != "已完成") return Fail("center done badge");
+
+  const auto& snoozed = center.at("items").at(2);
+  if (snoozed.value("badge", "").rfind("推迟至 ", 0) != 0) {
+    return Fail("center snooze badge");
+  }
 
   const nlohmann::json personal_detail =
       spark::home_ext::NoticeCenterDetailView(kCenter, "8", "zh-cn");
@@ -161,12 +180,36 @@ int main() {
     return Fail("center detail type");
   }
   if (!personal_detail.contains("form") ||
-      personal_detail.at("form").value("action", "") != "dismiss" ||
+      personal_detail.at("form").value("action", "") != "notice-action" ||
       personal_detail.at("form").value("id", "") != "8") {
-    return Fail("center dismiss form");
+    return Fail("center action form");
   }
+  bool has_action_select = false;
+  bool has_until = false;
+  for (const auto& field : personal_detail.at("form").at("fields")) {
+    if (field.value("key", "") == "action" &&
+        field.value("type", "") == "select") {
+      has_action_select = true;
+      bool has_snooze = false;
+      bool has_delete = false;
+      bool has_restore = false;
+      for (const auto& option : field.at("options")) {
+        const std::string value = option.value("value", "");
+        if (value == "snooze-1d") has_snooze = true;
+        if (value == "delete") has_delete = true;
+        if (value == "restore") has_restore = true;
+      }
+      if (!has_snooze || !has_delete || !has_restore) {
+        return Fail("center action options");
+      }
+    }
+    if (field.value("key", "") == "until") has_until = true;
+  }
+  if (!has_action_select) return Fail("center action select");
+  if (!has_until) return Fail("center until field");
   bool type_personal = false;
-  bool read_unread = false;
+  bool state_unread = false;
+  bool state_snoozed = false;
   for (const auto& entry : personal_detail.at("meta")) {
     if (entry.value("label", "") == "类型" &&
         entry.value("value", "") == "个人") {
@@ -174,18 +217,30 @@ int main() {
     }
     if (entry.value("label", "") == "状态" &&
         entry.value("value", "") == "未读") {
-      read_unread = true;
+      state_unread = true;
+    }
+    if (entry.value("label", "") == "状态" &&
+        entry.value("value", "").rfind("推迟至 ", 0) == 0) {
+      state_snoozed = true;
     }
   }
   if (!type_personal) return Fail("center detail type meta");
-  if (!read_unread) return Fail("center detail read meta");
+  if (!state_unread) return Fail("center detail read meta");
 
-  // Broadcast rows stay read-only even in the centre.
   const nlohmann::json broadcast_detail =
       spark::home_ext::NoticeCenterDetailView(kCenter, "7", "zh-cn");
-  if (broadcast_detail.contains("form")) {
-    return Fail("broadcast detail must be read-only");
+  if (!broadcast_detail.contains("form") ||
+      broadcast_detail.at("form").value("action", "") != "notice-action") {
+    return Fail("center broadcast detail actions");
   }
+  const nlohmann::json done_detail =
+      spark::home_ext::NoticeCenterDetailView(kCenterStates, "9", "zh-cn");
+  if (!done_detail.contains("form") ||
+      done_detail.at("form").at("fields").at(0).value("initial", "") !=
+          "restore") {
+    return Fail("done row defaults to restore");
+  }
+  (void)state_snoozed;
 
   const nlohmann::json no_unread =
       nlohmann::json::parse(R"({"notices":[],"unread":0,"hasMore":false})");

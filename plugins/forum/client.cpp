@@ -1,5 +1,6 @@
 #include "forum/client.h"
 
+#include <algorithm>
 #include <regex>
 #include <string>
 
@@ -78,7 +79,9 @@ std::string OriginFromUrl(const std::string& base_url) {
 
 Result<ForumNoticePage> FetchNoticeCenter(const plugin::Host& host, int limit,
                                           int offset) {
-  if (limit <= 0 || limit > 200) limit = 50;
+  // The main site caps notice pages at 100 rows; a larger limit is rejected
+  // with HTTP 400, so silently fall back to the conservative default.
+  if (limit <= 0 || limit > 100) limit = 50;
   if (offset < 0) offset = 0;
   const std::string path = "/api/v2/notices.json?scope=center&limit=" +
                            std::to_string(limit) +
@@ -225,9 +228,45 @@ Result<ForumPage> ForumClient::Discussions(int limit, const std::string& next) {
 
 Result<ForumPage> ForumClient::PrivateDiscussions(int limit,
                                                   const std::string& next) {
+  auto keep_private = [](ForumPage& page) {
+    page.items.erase(
+        std::remove_if(page.items.begin(), page.items.end(),
+                       [](const ForumDiscussion& discussion) {
+                         return !discussion.privateDiscussion;
+                       }),
+        page.items.end());
+  };
+  auto is_private_cursor = [](const std::string& cursor) {
+    std::string lower = cursor;
+    for (char& c : lower) {
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return lower.find("is%3aprivate") != std::string::npos ||
+           lower.find("is:private") != std::string::npos;
+  };
+
+  if (!next.empty()) {
+    auto page = DiscussionPage(limit, next, {});
+    if (!page.ok) return page;
+    // A cursor produced by the fallback below points at the ordinary list,
+    // so keep filtering it; a cursor from `is:private` is already scoped.
+    if (!is_private_cursor(next)) keep_private(page.value);
+    return page;
+  }
+
   // The byobu UI appends `is:private` to the normal search filter, so this is
-  // the same endpoint with one extra filter instead of a separate API.
-  return DiscussionPage(limit, next, {{"filter[q]", "is:private"}});
+  // the same endpoint with one extra filter instead of a separate API. Some
+  // Flarum setups ignore the gambit (or return an empty first page); mirror
+  // Android's repository: fall back to the ordinary list and keep rows whose
+  // isPrivateDiscussion attribute is true.
+  auto direct = DiscussionPage(limit, "", {{"filter[q]", "is:private"}});
+  if (!direct.ok) return direct;
+  if (!direct.value.items.empty()) return direct;
+
+  auto page = DiscussionPage(limit, "", {});
+  if (!page.ok) return page;
+  keep_private(page.value);
+  return page;
 }
 
 Result<ForumThread> ForumClient::Discussion(const std::string& id) {

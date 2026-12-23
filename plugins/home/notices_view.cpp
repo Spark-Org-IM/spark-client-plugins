@@ -33,25 +33,41 @@ std::string LevelLabel(const std::string& level, const std::string& lang) {
   return {};
 }
 
-// Broadcast notices are the default; only personal ones need a marker.
+// Broadcast notices are the default; only targeted ones need a marker.
 std::string AudienceLabel(const nlohmann::json& notice,
                           const std::string& lang) {
-  return Text(notice, "target") == "user" ? Tr("个人", "Personal", lang)
-                                          : std::string{};
+  const std::string target = Text(notice, "target");
+  if (target == "user") return Tr("个人", "Personal", lang);
+  if (target == "group") return Tr("群组", "Group", lang);
+  if (target == "mixed") return Tr("用户与群组", "Users and groups", lang);
+  return {};
 }
 
-// The centre mixes broadcasts and personal notices, so every row gets a type.
+// The centre mixes broadcasts and targeted notices, so every row gets a type.
 std::string TypeLabel(const nlohmann::json& notice, const std::string& lang) {
-  return Text(notice, "target") == "user" ? Tr("个人", "Personal", lang)
-                                          : Tr("公告", "Announcement", lang);
+  const std::string target = Text(notice, "target");
+  if (target == "user") return Tr("个人", "Personal", lang);
+  if (target == "group") return Tr("群组", "Group", lang);
+  if (target == "mixed") return Tr("用户与群组", "Users and groups", lang);
+  return Tr("公告", "Announcement", lang);
 }
 
 std::string ReadLabel(bool read, const std::string& lang) {
   return read ? Tr("已读", "Read", lang) : Tr("未读", "Unread", lang);
 }
 
-// Notices may contain newlines; list rows are one line, so collapse runs of
-// whitespace and cap the length.
+std::string StatusLabel(const nlohmann::json& notice, const std::string& lang) {
+  if (notice.is_object() && notice.value("done", false)) {
+    return Tr("已完成", "Done", lang);
+  }
+  const std::string snoozed = Text(notice, "snoozedUntil");
+  if (!snoozed.empty()) {
+    return Tr("推迟至 ", "Snoozed until ", lang) +
+           plugin_common::FormatDate(snoozed, "minute");
+  }
+  return ReadLabel(notice.is_object() && notice.value("read", false), lang);
+}
+
 std::string OneLine(const std::string& text) {
   std::string out;
   bool space = false;
@@ -134,7 +150,19 @@ nlohmann::json NoticeDetailFromRow(const nlohmann::json& notice,
   if (center) {
     meta.push_back(
         {{"label", Tr("状态", "Status", lang)},
-         {"value", ReadLabel(notice.value("read", false), lang)}});
+         {"value", StatusLabel(notice, lang)}});
+    const std::string snoozed = Text(notice, "snoozedUntil");
+    if (!snoozed.empty()) {
+      meta.push_back(
+          {{"label", Tr("推迟到", "Snoozed until", lang)},
+           {"value", plugin_common::FormatDate(snoozed, "minute")}});
+    }
+    if (notice.value("done", false)) {
+      const std::string type = TypeLabel(notice, lang);
+      meta.push_back(
+          {{"label", Tr("完成状态", "Completion", lang)},
+           {"value", Tr("已归档到「已完成」", "Archived as done", lang) + " · " + type}});
+    }
   }
   if (!notice.value("active", true)) {
     meta.push_back({{"label", Tr("状态", "Status", lang)},
@@ -248,7 +276,13 @@ nlohmann::json NoticesCenterView(const nlohmann::json& payload,
                                   : title},
           {"subtitle", std::move(subtitle)},
       };
-      if (!notice.value("read", false)) {
+      if (notice.value("done", false)) {
+        item["badge"] = Tr("已完成", "Done", lang);
+      } else if (!Text(notice, "snoozedUntil").empty()) {
+        item["badge"] =
+            Tr("推迟至 ", "Snoozed until ", lang) +
+            plugin_common::FormatDate(Text(notice, "snoozedUntil"), "minute");
+      } else if (!notice.value("read", false)) {
         item["badge"] = Tr("未读", "Unread", lang);
       }
       const std::string link = Text(notice, "link");
@@ -269,12 +303,11 @@ nlohmann::json NoticesCenterView(const nlohmann::json& payload,
       {"items", std::move(items)},
   };
   if (has_more) {
-    const int limit = payload.value("limit", 20);
+    const int limit = payload.value("limit", 50);
     const int offset = payload.value("offset", 0);
     view["next"] = std::to_string(offset + limit);
   }
   if (unread > 0) {
-    // Empty fields: the frontend submits this immediately / with one button.
     view["form"] = {{"action", "read-all"},
                     {"title", Tr("全部已读", "Mark all read", lang)},
                     {"fields", nlohmann::json::array()}};
@@ -290,10 +323,47 @@ nlohmann::json NoticeCenterDetailView(const nlohmann::json& payload,
     return ErrorView(Tr("这条通知已经不存在了", "This notice no longer exists",
                        lang));
   }
-  // Broadcast rows stay read-only; only an unread personal row offers dismiss.
-  const bool can_dismiss = Text(*notice, "target") == "user" &&
-                           !notice->value("read", false);
-  return NoticeDetailFromRow(*notice, id, lang, true, can_dismiss);
+  const bool done = notice->value("done", false);
+  const std::string snoozed = Text(*notice, "snoozedUntil");
+  const std::string default_action =
+      (done || !snoozed.empty()) ? "restore"
+                                 : (notice->value("read", false) ? "done" : "read");
+  nlohmann::json options = nlohmann::json::array();
+  auto add_option = [&options](const std::string& value,
+                               const std::string& label) {
+    options.push_back({{"value", value}, {"label", label}});
+  };
+  add_option("read", Tr("标为已读", "Mark read", lang));
+  add_option("done", Tr("标为已完成", "Mark done", lang));
+  add_option("snooze-1h", Tr("推迟 1 小时", "Snooze 1 hour", lang));
+  add_option("snooze-3h", Tr("推迟 3 小时", "Snooze 3 hours", lang));
+  add_option("snooze-1d", Tr("推迟 1 天", "Snooze 1 day", lang));
+  add_option("snooze-3d", Tr("推迟 3 天", "Snooze 3 days", lang));
+  add_option("snooze-custom", Tr("推迟到指定时间", "Snooze until a time", lang));
+  add_option("delete", Tr("删除", "Delete", lang));
+  add_option("restore", Tr("恢复为未读", "Restore to unread", lang));
+
+  nlohmann::json fields = nlohmann::json::array();
+  fields.push_back({{"key", "action"},
+                    {"label", Tr("操作", "Action", lang)},
+                    {"type", "select"},
+                    {"required", true},
+                    {"initial", default_action},
+                    {"options", std::move(options)}});
+  fields.push_back({{"key", "until"},
+                    {"label", Tr("推迟到（YYYY-MM-DD HH:MM，仅“推迟到指定时间”需要）",
+                                 "Snooze until (YYYY-MM-DD HH:MM, custom snooze only)",
+                                 lang)},
+                    {"type", "text"},
+                    {"required", false},
+                    {"initial", ""}});
+
+  nlohmann::json detail = NoticeDetailFromRow(*notice, id, lang, true, false);
+  detail["form"] = {{"action", "notice-action"},
+                    {"title", Tr("管理这条通知", "Manage this notice", lang)},
+                    {"id", id},
+                    {"fields", std::move(fields)}};
+  return detail;
 }
 
 nlohmann::json LoginRequiredView(const std::string& lang) {

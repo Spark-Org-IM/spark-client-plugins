@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ctime>
 #include <exception>
 #include <string>
 #include <vector>
@@ -29,8 +30,9 @@ namespace {
 using plugin_common::Tr;
 
 constexpr int kLatestCount = 5;
-constexpr int kCenterPageSize = 20;
-constexpr int kCenterDetailLimit = 200;
+constexpr int kCenterPageSize = 50;
+constexpr int kCenterDetailLimit = 100;
+constexpr int kCenterDetailMaxPages = 50;
 
 std::string Failure(const std::string& message) {
   return nlohmann::json{{"ok", false}, {"message", message}}.dump();
@@ -111,6 +113,29 @@ int OffsetOf(const std::string& next) {
   } catch (const std::exception&) {
     return 0;
   }
+}
+
+// Local timestamp formatted the way /api/v2/notices/state parses `until`.
+std::string LocalStampAfterMinutes(int minutes) {
+  const std::time_t now = std::time(nullptr);
+  const std::time_t target = now + static_cast<std::time_t>(minutes) * 60;
+  std::tm local{};
+#if defined(_WIN32)
+  if (::localtime_s(&local, &target) != 0) local = {};
+#else
+  if (::localtime_r(&target, &local) == nullptr) local = {};
+#endif
+  char buffer[32];
+  std::strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &local);
+  return buffer;
+}
+
+int SnoozeMinutes(const std::string& action) {
+  if (action == "snooze-1h") return 60;
+  if (action == "snooze-3h") return 180;
+  if (action == "snooze-1d") return 1440;
+  if (action == "snooze-3d") return 4320;
+  return 0;
 }
 
 }  // namespace
@@ -194,22 +219,36 @@ class HomeExtension : public plugin::Plugin {
       if (!notice_item.empty()) {
         std::string id = notice_item;
         if (id.rfind("notice:", 0) == 0) id = id.substr(7);
-        // The detail request has no page cursor, so read the largest page the
-        // API allows and look the row up there.
-        const nlohmann::json center =
-            Request("/api/v2/notices.json?scope=center&limit=" +
-                    std::to_string(kCenterDetailLimit));
-        if (IsError(center)) {
-          if (IsAuthError(center)) return LoginRequiredView(lang_).dump();
-          return ErrorView(Describe(center)).dump();
+        // The centre endpoint returns at most 100 rows per page and a detail
+        // request has no id lookup, so walk the pages until the row appears.
+        int offset = 0;
+        for (int page = 0; page < kCenterDetailMaxPages; ++page) {
+          const nlohmann::json center =
+              Request("/api/v2/notices.json?scope=center&limit=" +
+                      std::to_string(kCenterDetailLimit) +
+                      "&offset=" + std::to_string(offset));
+          if (IsError(center)) {
+            if (IsAuthError(center)) return LoginRequiredView(lang_).dump();
+            return ErrorView(Describe(center)).dump();
+          }
+          if (!center.is_object()) {
+            return ErrorView(Tr("服务器返回了无法识别的数据",
+                                "The server returned an unexpected document",
+                                lang_))
+                .dump();
+          }
+          nlohmann::json detail = NoticeCenterDetailView(center, id, lang_);
+          if (detail.value("type", std::string{}) != "error") {
+            return detail.dump();
+          }
+          if (!center.value("hasMore", false)) break;
+          const int limit = std::max(
+              1, center.value("limit", kCenterDetailLimit));
+          offset += limit;
         }
-        if (!center.is_object()) {
-          return ErrorView(Tr("服务器返回了无法识别的数据",
-                              "The server returned an unexpected document",
-                              lang_))
-              .dump();
-        }
-        return NoticeCenterDetailView(center, id, lang_).dump();
+        return ErrorView(Tr("这条通知已经不存在了",
+                            "This notice no longer exists", lang_))
+            .dump();
       }
       const int offset = OffsetOf(query.value("next", std::string{}));
       const nlohmann::json center =
@@ -323,10 +362,15 @@ class HomeExtension : public plugin::Plugin {
           .dump();
     }
 
-    if (action == "dismiss") {
-      // The form carries the notice id; only personal rows render this form,
-      // so the announcement page stays read-only.
-      std::string raw_id = TextField(doc, "id");
+    if (action == "notice-action" || action == "dismiss") {
+      const nlohmann::json* values_ptr = nullptr;
+      if (doc.contains("values") && doc.at("values").is_object()) {
+        values_ptr = &doc.at("values");
+      }
+      const nlohmann::json empty = nlohmann::json::object();
+      const nlohmann::json& values = values_ptr != nullptr ? *values_ptr : empty;
+      std::string raw_id = TextField(values, "id");
+      if (raw_id.empty()) raw_id = TextField(doc, "id");
       if (raw_id.empty()) raw_id = TextField(doc, "item");
       if (raw_id.rfind("notice:", 0) == 0) raw_id = raw_id.substr(7);
       int id = 0;
@@ -338,9 +382,36 @@ class HomeExtension : public plugin::Plugin {
       if (id <= 0) {
         return Failure(Tr("缺少通知 id", "Missing notice id", lang_));
       }
-      const nlohmann::json result = Request(
-          "POST", "/api/v2/notices/dismiss",
-          nlohmann::json{{"id", id}}.dump());
+
+      std::string requested = TextField(values, "action");
+      if (action == "dismiss") requested = "read";
+      if (requested.empty()) {
+        return Failure(Tr("缺少通知操作", "Missing notice action", lang_));
+      }
+      std::string state_action = requested;
+      nlohmann::json body = {{"id", id}};
+      const int snooze_minutes = SnoozeMinutes(requested);
+      if (snooze_minutes > 0) {
+        state_action = "snooze";
+        body["until"] = LocalStampAfterMinutes(snooze_minutes);
+      } else if (requested == "snooze-custom") {
+        const std::string until = TextField(values, "until");
+        if (until.empty()) {
+          return Failure(Tr("请填写推迟到的日期和时间（YYYY-MM-DD HH:MM）",
+                            "Enter the snooze date and time (YYYY-MM-DD HH:MM)",
+                            lang_));
+        }
+        state_action = "snooze";
+        body["until"] = until;
+      } else if (requested != "read" && requested != "done" &&
+                 requested != "delete" && requested != "restore" &&
+                 requested != "snooze") {
+        return Failure(Tr("未知的通知操作", "Unknown notice action", lang_));
+      }
+      body["action"] = state_action;
+
+      const nlohmann::json result =
+          Request("POST", "/api/v2/notices/state", body.dump());
       if (IsError(result)) {
         if (IsAuthError(result)) {
           return Failure(Tr("登录已失效，请重新登录",
@@ -349,15 +420,19 @@ class HomeExtension : public plugin::Plugin {
         }
         return Failure(Describe(result));
       }
-      const int dismissed = result.value("dismissed", 0);
-      return nlohmann::json{
-          {"ok", true},
-          {"message", dismissed > 0
-                          ? Tr("已标记为已读", "Marked as read", lang_)
-                          : Tr("这条通知已经是已读", "This notice is already read",
-                               lang_)},
+      std::string message = Tr("已更新通知状态", "Notice updated", lang_);
+      if (state_action == "read") {
+        message = Tr("已标记为已读", "Marked as read", lang_);
+      } else if (state_action == "done") {
+        message = Tr("已标为已完成", "Marked as done", lang_);
+      } else if (state_action == "snooze") {
+        message = Tr("已推迟通知", "Notice snoozed", lang_);
+      } else if (state_action == "delete") {
+        message = Tr("已删除通知", "Notice deleted", lang_);
+      } else if (state_action == "restore") {
+        message = Tr("已恢复为未读", "Restored to unread", lang_);
       }
-          .dump();
+      return nlohmann::json{{"ok", true}, {"message", message}}.dump();
     }
 
     return Failure(

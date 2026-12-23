@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "common/text.h"
 #include "forum/text.h"
 
 namespace spark::forum_ext {
@@ -178,12 +179,15 @@ ForumDiscussion ParseDiscussion(const nlohmann::json& entry,
     discussion.canTag = JsonBool(attributes, "canTag", false);
   }
 
-  discussion.author = AuthorName(included, entry, "lastPostedUser");
-  if (discussion.author.empty()) {
-    discussion.author = AuthorName(included, entry, "user");
-  }
+  // Keep the displayed author and authorId on the same relationship: the
+  // topic author (`user`) wins, and only a resource without one falls back to
+  // the last poster.
+  discussion.author = AuthorName(included, entry, "user");
   discussion.authorId = RelatedId(entry, "user");
-  if (discussion.authorId.empty()) {
+  if (discussion.author.empty()) {
+    // Fall back to last poster for both fields so the shown name and the id
+    // opened by the profile action can never point at different users.
+    discussion.author = AuthorName(included, entry, "lastPostedUser");
     discussion.authorId = RelatedId(entry, "lastPostedUser");
   }
   discussion.firstPostId = RelatedId(entry, "firstPost");
@@ -401,12 +405,9 @@ std::string ForumDisplayName(const ForumUser& user) {
 }
 
 std::string FormatForumDate(const std::string& iso) {
-  std::string value = Trim(iso);
-  if (value.empty()) return value;
-  const std::size_t t = value.find('T');
-  if (t != std::string::npos) value[t] = ' ';
-  if (value.size() > 16) value.resize(16);
-  return value;
+  // Flarum serializes timestamps as UTC ISO 8601; show them in the user's
+  // local time zone as "YYYY-MM-DD HH:MM".
+  return spark::plugin_common::FormatDate(iso, "minute");
 }
 
 }  // namespace spark::forum_ext

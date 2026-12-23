@@ -1,9 +1,12 @@
 // The account extension: the signed-in user's self-service pages.
 //
-// Three pages cover everything Android's "个人管理" exposes:
-//   · account  — display name, password, visibility (/api/v2/me)
-//   · security — TOTP enrolment/disable, recovery codes, login-time 2FA
-//   · tokens   — list, create and revoke personal API tokens
+// Pages cover everything Android's "个人管理" exposes plus desktop-only
+// management:
+//   · account   — display name, password, visibility (/api/v2/me)
+//   · security  — TOTP enrolment/disable, recovery codes, login-time 2FA
+//   · tokens    — list, create and revoke personal API tokens
+//   · approvals — phone approvals for browser sign-in/sudo requests
+//   · webhooks  — inbound/outbound notice webhooks (/api/v2/me/hooks)
 //
 // Requests are proxied by the host with the user's own token; the extension
 // never sees the client's stored credential. A newly minted token (and a TOTP
@@ -69,6 +72,35 @@ struct Reply {
   std::string code;
 };
 
+const nlohmann::json* ErrorMeta(const Reply& reply) {
+  if (!IsError(reply.body)) return nullptr;
+  const nlohmann::json& error = reply.body.at("error");
+  if (!error.contains("meta") || !error.at("meta").is_object()) return nullptr;
+  return &error.at("meta");
+}
+
+bool MetaInt(const nlohmann::json& meta, const char* key, long long& out) {
+  if (!meta.is_object() || !meta.contains(key)) return false;
+  const nlohmann::json& value = meta.at(key);
+  if (value.is_number_integer()) {
+    out = value.get<long long>();
+    return true;
+  }
+  if (value.is_string()) {
+    const std::string text = plugin_common::Trim(value.get<std::string>());
+    if (text.empty()) return false;
+    long long parsed = 0;
+    for (const char c : text) {
+      if (c < '0' || c > '9') return false;
+      if (parsed > 1000000000000LL) return false;
+      parsed = parsed * 10 + (c - '0');
+    }
+    out = parsed;
+    return true;
+  }
+  return false;
+}
+
 std::string ValueText(const nlohmann::json& values, const char* key) {
   if (!values.is_object() || !values.contains(key)) return {};
   const nlohmann::json& value = values.at(key);
@@ -130,7 +162,13 @@ class AccountExtension : public plugin::Plugin {
            R"("icon":"security","order":8},)"
            R"({"id":"tokens",)"
            R"("title":{"zh-cn":"个人令牌","en-us":"Personal tokens"},)"
-           R"("icon":"token","order":9}])";
+           R"("icon":"token","order":9},)"
+           R"({"id":"approvals",)"
+           R"("title":{"zh-cn":"手机批准","en-us":"Phone approvals"},)"
+           R"("icon":"security","order":10},)"
+           R"({"id":"webhooks",)"
+           R"("title":{"zh-cn":"Webhook","en-us":"Webhooks"},)"
+           R"("icon":"notices","order":11}])";
   }
 
   std::string ServerJson() const override {
@@ -157,8 +195,11 @@ class AccountExtension : public plugin::Plugin {
       const Reply me = Get("/api/v2/me.json");
       if (!me.ok) return AuthError(me).dump();
       if (item.empty()) return SecurityView(me.body, lang_).dump();
-      // Policy writes (TOTP start/disable, login switch) may need two points.
-      const int need = (item == "login" || item == "totp") ? 2 : 1;
+      // Policy writes (TOTP start/enable/disable, login switch) require the
+      // configured policy level (default 20), capped by the server to what
+      // this account can actually verify. Recovery regeneration is not a
+      // policy endpoint and stays at the default threshold.
+      const int need = (item == "recovery") ? 1 : 20;
       const Reply sudo = SudoStatus(need);
       return SecurityDetailView(me.body, item, lang_, "",
                                 sudo.ok ? sudo.body : nlohmann::json::object())
@@ -177,6 +218,32 @@ class AccountExtension : public plugin::Plugin {
             .dump();
       }
       return TokenDetailView(*token, lang_, state).dump();
+    }
+    if (page == "approvals") {
+      const Reply approvals = Get("/api/v2/me/approvals.json");
+      if (!approvals.ok) return AuthError(approvals).dump();
+      if (item.empty()) return ApprovalsView(approvals.body, lang_).dump();
+      const nlohmann::json* approval = FindApproval(approvals.body, item);
+      if (approval == nullptr) {
+        return ErrorView(Tr("找不到这个批准请求（可能已处理或已过期）",
+                            "That approval request was not found (it may have "
+                            "been handled or expired)",
+                            lang_))
+            .dump();
+      }
+      return ApprovalDetailView(*approval, lang_).dump();
+    }
+    if (page == "webhooks") {
+      const Reply hooks = Get("/api/v2/me/hooks.json");
+      if (!hooks.ok) return AuthError(hooks).dump();
+      if (item.empty()) return HooksView(hooks.body, lang_).dump();
+      const nlohmann::json* hook = FindHook(hooks.body, item);
+      if (hook == nullptr) {
+        return ErrorView(Tr("找不到这个 Webhook",
+                            "That webhook was not found", lang_))
+            .dump();
+      }
+      return HookDetailView(*hook, lang_).dump();
     }
     return ErrorView(Tr("未知的账号页面", "Unknown account page", lang_)).dump();
   }
@@ -203,6 +270,11 @@ class AccountExtension : public plugin::Plugin {
     if (action == "login.set") return SaveLoginRequirement(values);
     if (action == "token.create") return CreateToken(values);
     if (action == "token.revoke") return RevokeToken(item, values);
+    if (action == "approval.approve") return ApproveApproval(item, values);
+    if (action == "approval.deny") return DenyApproval(item, values);
+    if (action == "hook.create") return CreateHook(values);
+    if (action == "hook.delete") return DeleteHook(item, values);
+    if (action == "hook.test") return TestHook(item);
 
     return Failure(Tr("未知的表单动作: ", "unknown form action: ", lang_) + action)
         .dump();
@@ -283,7 +355,6 @@ class AccountExtension : public plugin::Plugin {
                   : before.error;
       return false;
     }
-    if (!before.body.value("required", true)) return true;
 
     auto verify = [this, &error](const nlohmann::json& body) {
       const Reply reply = Post("/api/v2/me/sudo/verify", body);
@@ -292,13 +363,15 @@ class AccountExtension : public plugin::Plugin {
         error = Tr("验证失败次数过多，请稍后再试。",
                    "Too many failed verifications; try again later.", lang_);
       } else {
-        error = reply.error.empty()
-                    ? Tr("身份确认失败", "Identity check failed", lang_)
-                    : reply.error;
+        error = AuthMessage(reply);
       }
       return false;
     };
 
+    // Always submit factors the user actually filled in, even when the
+    // earlier status said no elevation was needed: the status can be stale
+    // (window just expired) or the caller may intentionally be rotating the
+    // verification. Then re-check against the operation's real threshold.
     if (!password.empty() && !verify(nlohmann::json{{"password", password}})) {
       return false;
     }
@@ -316,32 +389,34 @@ class AccountExtension : public plugin::Plugin {
                   : after.error;
       return false;
     }
+    if (!after.body.is_object()) {
+      error = Tr("无法读取身份确认状态", "Cannot read the sudo state", lang_);
+      return false;
+    }
     if (!after.body.value("required", true)) return true;
+
+    long long points = 0;
+    long long wanted = need;
+    MetaInt(after.body, "points", points);
+    MetaInt(after.body, "need", wanted);
 
     // Still short. Offer the mailed code when the account has a verified
     // mailbox and none was supplied yet; otherwise say what is missing.
     if (HasSudoMethod(after.body, "email") && email_code.empty()) {
       const Reply sent =
           Post("/api/v2/me/sudo/send-code", nlohmann::json::object());
-      error = sent.ok
-                  ? Tr("身份确认还不够：验证码已发送到账号邮箱，请填写后再提交。",
-                       "Not enough yet: a code was emailed to the account "
-                       "address; enter it and submit again.",
+      error =
+          sent.ok
+              ? Tr("身份确认还不够（", "Not enough identity confirmation (",
+                   lang_) +
+                    std::to_string(points) + "/" + std::to_string(wanted) +
+                    Tr(" 点）：验证码已发送到账号邮箱，请填写后再提交。",
+                       " points): a code was emailed to the account address; "
+                       "enter it and submit again.",
                        lang_)
-                  : (sent.error.empty()
-                         ? Tr("无法发送邮箱验证码",
-                              "Could not send the email code", lang_)
-                         : sent.error);
+              : AuthMessage(sent);
       return false;
     }
-    const int points = after.body.contains("points") &&
-                               after.body.at("points").is_number_integer()
-                           ? after.body.at("points").get<int>()
-                           : 0;
-    const int wanted = after.body.contains("need") &&
-                               after.body.at("need").is_number_integer()
-                           ? after.body.at("need").get<int>()
-                           : need;
     error = Tr("身份确认还不够（", "Not enough identity confirmation (", lang_) +
             std::to_string(points) + "/" + std::to_string(wanted) +
             Tr(" 点）：请再填写另一种验证方式后再提交。",
@@ -349,33 +424,87 @@ class AccountExtension : public plugin::Plugin {
     return false;
   }
 
-  nlohmann::json AuthError(const Reply& reply) const {
+  std::string AuthMessage(const Reply& reply) const {
+    const nlohmann::json* meta = ErrorMeta(reply);
     if (reply.code == "unauthenticated") {
-      return ErrorView(Tr("请先在「我的」页登录，再打开这个页面。",
-                          "Sign in on the Me page before opening this page.",
-                          lang_));
+      return Tr("请先在「我的」页登录，再继续操作。",
+                "Sign in on the Me page before continuing.", lang_);
     }
     if (reply.code == "forbidden") {
-      return ErrorView(
-          reply.error.empty()
-              ? Tr("当前令牌没有修改账号资料的权限（缺少 profile.write）。",
-                   "This token may not modify the account (missing "
-                   "profile.write).",
-                   lang_)
-              : reply.error);
+      const std::string hint = Tr("权限不足（需要 profile.write 权限）。",
+                                  "Permission denied (profile.write is "
+                                  "required).",
+                                  lang_);
+      if (reply.error.empty()) return hint;
+      if (reply.error.find("profile.write") != std::string::npos) {
+        return reply.error;
+      }
+      return reply.error + " " + hint;
     }
     if (reply.code == "sudo_use_second_factor" ||
         reply.code == "sudo_required") {
-      return ErrorView(
-          Tr("这次操作需要两步验证：请输入验证器当前显示的 6 位代码，或一个"
-             "尚未使用的恢复码。",
-             "This action needs two-factor proof: enter the authenticator's "
-             "current 6-digit code or an unused recovery code.",
-             lang_));
+      long long needed = 0;
+      if (meta != nullptr && MetaInt(*meta, "need", needed) && needed > 0) {
+        return Tr("这次操作需要 ", "This action needs ", lang_) +
+               std::to_string(needed) +
+               Tr(" 点身份确认：请补充当前密码、验证器代码 / 恢复码或邮箱"
+                  "验证码后再提交。",
+                  " points of identity confirmation: add the current password, "
+                  "an authenticator/recovery code or an emailed code and submit "
+                  "again.",
+                  lang_);
+      }
+      return Tr("这次操作需要两步验证：请输入验证器当前显示的 6 位代码，或一个"
+                "尚未使用的恢复码。",
+                "This action needs two-factor proof: enter the authenticator's "
+                "current 6-digit code or an unused recovery code.",
+                lang_);
     }
-    return ErrorView(reply.error.empty()
-                         ? Tr("请求失败", "request failed", lang_)
-                         : reply.error);
+    if (reply.code == "invalid_code") {
+      long long remaining = 0;
+      if (meta != nullptr && MetaInt(*meta, "remaining", remaining)) {
+        return Tr("同意码不正确，还可尝试 ", "Incorrect consent code; attempts "
+                                            "remaining: ",
+                  lang_) +
+               std::to_string(remaining) + Tr(" 次。", ".", lang_);
+      }
+    }
+    if (reply.code == "approval_locked") {
+      return Tr("同意码错误次数过多，该请求已被拒绝。请让浏览器重新发起。",
+                "Too many wrong consent codes; this request has been denied. "
+                "Start a new request in the browser.",
+                lang_);
+    }
+    if (reply.code == "approval_not_pending") {
+      return Tr("该请求已被处理或已取消。",
+                "This request has already been handled or cancelled.", lang_);
+    }
+    if (reply.code == "approval_expired") {
+      return Tr("请求已过期，请在浏览器里重新发起。",
+                "This request has expired; start a new one in the browser.",
+                lang_);
+    }
+    std::string message = reply.error.empty()
+                              ? Tr("服务器拒绝了请求",
+                                   "the server rejected the request", lang_)
+                              : reply.error;
+    if (meta != nullptr) {
+      long long remaining = 0;
+      if (MetaInt(*meta, "remaining", remaining)) {
+        message += Tr("（剩余 ", " (", lang_) + std::to_string(remaining) +
+                   Tr(" 次）", " attempts left)", lang_);
+      }
+      long long needed = 0;
+      if (MetaInt(*meta, "need", needed) && needed > 0) {
+        message += Tr("（需要 ", " (needs ", lang_) + std::to_string(needed) +
+                   Tr(" 点身份确认）", " identity points)", lang_);
+      }
+    }
+    return message;
+  }
+
+  nlohmann::json AuthError(const Reply& reply) const {
+    return ErrorView(AuthMessage(reply));
   }
 
   nlohmann::json SaveProfile(const nlohmann::json& values) const {
@@ -388,8 +517,9 @@ class AccountExtension : public plugin::Plugin {
                         lang_));
     }
 
-    // Read the current profile so an unchanged display name is not written
-    // back (the server records a history entry for every change).
+    // Read the current profile so unchanged fields (and unchanged visibility)
+    // are not written back: the server records a history entry for every
+    // change and rejects an empty update.
     const Reply before = Get("/api/v2/me.json");
     if (!before.ok) return AuthError(before);
     const nlohmann::json* user = UnwrapUser(before.body);
@@ -404,17 +534,22 @@ class AccountExtension : public plugin::Plugin {
       body["password"] = password;
       body["current_password"] = current;
     }
-    nlohmann::json visibility = nlohmann::json::object();
-    visibility["searchable"] = FormBool(values, "searchable", true);
-    visibility["profile"] = FormBool(values, "profile", true);
-    visibility["email"] = FormBool(values, "email_public", true);
-    body["visibility"] = std::move(visibility);
+    // Visibility is a partial update on the server and older accounts may
+    // have omitted keys (which read as visible). Only send keys the form
+    // actually changed relative to the current profile.
+    nlohmann::json visibility = VisibilityChanges(before.body, values);
+    if (!visibility.empty()) body["visibility"] = std::move(visibility);
+
+    const std::string message = Tr("资料已保存", "Profile saved", lang_);
+    if (body.empty()) {
+      nlohmann::json view = ProfileView(before.body, lang_, message);
+      return {{"ok", true}, {"message", message}, {"view", std::move(view)}};
+    }
 
     const Reply saved = Post("/api/v2/me", body);
-    if (!saved.ok) return Failure(saved.error);
+    if (!saved.ok) return Failure(AuthMessage(saved));
 
     const Reply after = Get("/api/v2/me.json");
-    const std::string message = Tr("资料已保存", "Profile saved", lang_);
     nlohmann::json view = after.ok ? ProfileView(after.body, lang_, message)
                                    : ProfileView(before.body, lang_, message);
     return {{"ok", true}, {"message", message}, {"view", std::move(view)}};
@@ -422,14 +557,14 @@ class AccountExtension : public plugin::Plugin {
 
   nlohmann::json StartTotp(const nlohmann::json& values) const {
     std::string error;
-    if (!EnsureSudo(2, values, error)) return Failure(error);
+    if (!EnsureSudo(20, values, error)) return Failure(error);
     const Reply started =
         Post("/api/v2/me/totp/start", nlohmann::json::object());
-    if (!started.ok) return Failure(AuthError(started).value("message", started.error));
-    // The start call just raised the credential; re-read so the confirm form
-    // can still elevate if the one-hour window lapses while the user adds the
-    // secret to the authenticator.
-    const Reply sudo = SudoStatus(2);
+    if (!started.ok) return Failure(AuthMessage(started));
+    // The start call just raised the credential; re-read with the policy
+    // threshold so the confirm form can still elevate if the one-hour window
+    // lapses while the user adds the secret to the authenticator.
+    const Reply sudo = SudoStatus(20);
     return {{"ok", true},
             {"message", Tr("已生成验证器密钥", "Authenticator secret created",
                            lang_)},
@@ -446,32 +581,49 @@ class AccountExtension : public plugin::Plugin {
     // The elevation from /totp/start normally still covers this; re-check in
     // case the window lapsed while the user was adding the secret.
     std::string error;
-    if (!EnsureSudo(2, values, error)) return Failure(error);
+    if (!EnsureSudo(20, values, error)) return Failure(error);
     const Reply enabled =
         Post("/api/v2/me/totp/enable", nlohmann::json{{"code", code}});
-    if (!enabled.ok) {
-      return Failure(enabled.error);
-    }
+    if (!enabled.ok) return Failure(AuthMessage(enabled));
     return {{"ok", true},
             {"message", Tr("两步验证已启用", "Two-factor is enabled", lang_)},
             {"view", CodesView(enabled.body, lang_)}};
   }
 
   nlohmann::json DisableTotp(const nlohmann::json& values) const {
-    // Policy writes need two points. Elevate first, then the endpoint itself
-    // skips its legacy password/code path (it only runs when not elevated).
+    // Policy writes require the policy threshold. Elevate first, then the
+    // endpoint itself skips its legacy password/code path (it only runs when
+    // not elevated). If an older server still insists on a legacy factor,
+    // retry once with whatever factor the form supplied.
     std::string error;
-    if (!EnsureSudo(2, values, error)) return Failure(error);
-    const Reply disabled =
+    if (!EnsureSudo(20, values, error)) return Failure(error);
+    Reply disabled =
         Post("/api/v2/me/totp/disable", nlohmann::json::object());
-    if (!disabled.ok) return Failure(disabled.error);
+    if (!disabled.ok && disabled.status == 400 &&
+        disabled.code == "invalid_request") {
+      const std::string password = ValueText(values, "sudo_password");
+      const std::string code = ValueText(values, "sudo_code");
+      nlohmann::json fallback = nlohmann::json::object();
+      if (!password.empty()) {
+        fallback["password"] = password;
+      } else if (!code.empty()) {
+        fallback["code"] = code;
+      }
+      if (!fallback.empty()) {
+        disabled = Post("/api/v2/me/totp/disable", fallback);
+      }
+    }
+    if (!disabled.ok) return Failure(AuthMessage(disabled));
     const std::string message =
         Tr("两步验证已关闭", "Two-factor is disabled", lang_);
     const Reply after = Get("/api/v2/me.json");
     if (after.ok) {
+      const Reply sudo = SudoStatus(20);
       return {{"ok", true},
               {"message", message},
-              {"view", SecurityDetailView(after.body, "totp", lang_, message)}};
+              {"view", SecurityDetailView(
+                           after.body, "totp", lang_, message,
+                           sudo.ok ? sudo.body : nlohmann::json::object())}};
     }
     return {{"ok", true}, {"message", message}};
   }
@@ -481,7 +633,7 @@ class AccountExtension : public plugin::Plugin {
     if (!EnsureSudo(1, values, error)) return Failure(error);
     const Reply generated =
         Post("/api/v2/me/recovery/regenerate", nlohmann::json::object());
-    if (!generated.ok) return Failure(generated.error);
+    if (!generated.ok) return Failure(AuthMessage(generated));
     return {{"ok", true},
             {"message", Tr("已重新生成恢复码",
                            "Recovery codes regenerated", lang_)},
@@ -490,11 +642,11 @@ class AccountExtension : public plugin::Plugin {
 
   nlohmann::json SaveLoginRequirement(const nlohmann::json& values) const {
     std::string error;
-    if (!EnsureSudo(2, values, error)) return Failure(error);
+    if (!EnsureSudo(20, values, error)) return Failure(error);
     const bool require = FormBool(values, "require", false);
     const Reply saved = Post("/api/v2/me/twofa/login",
                              nlohmann::json{{"require", require}});
-    if (!saved.ok) return Failure(saved.error);
+    if (!saved.ok) return Failure(AuthMessage(saved));
     const std::string message =
         require ? Tr("登录时将要求两步验证", "Sign-in now requires two-factor",
                      lang_)
@@ -502,9 +654,12 @@ class AccountExtension : public plugin::Plugin {
                      "Sign-in no longer requires two-factor", lang_);
     const Reply after = Get("/api/v2/me.json");
     if (after.ok) {
+      const Reply sudo = SudoStatus(20);
       return {{"ok", true},
               {"message", message},
-              {"view", SecurityDetailView(after.body, "login", lang_, message)}};
+              {"view", SecurityDetailView(
+                           after.body, "login", lang_, message,
+                           sudo.ok ? sudo.body : nlohmann::json::object())}};
     }
     return {{"ok", true}, {"message", message}};
   }
@@ -537,7 +692,7 @@ class AccountExtension : public plugin::Plugin {
     std::string error;
     if (!EnsureSudo(1, values, error)) return Failure(error);
     const Reply created = Post("/api/v2/me/tokens", body);
-    if (!created.ok) return Failure(created.error);
+    if (!created.ok) return Failure(AuthMessage(created));
     const std::string plaintext = PlaintextOf(created.body);
     return {{"ok", true},
             {"message", plaintext.empty()
@@ -552,18 +707,172 @@ class AccountExtension : public plugin::Plugin {
     if (item.empty()) {
       return Failure(Tr("缺少令牌编号", "Missing token id", lang_));
     }
+    if (!IsNumericId(item)) {
+      return Failure(
+          Tr("令牌编号无效", "Invalid token id", lang_));
+    }
     if (!FormBool(values, "confirm", false)) {
       return Failure(Tr("请先勾选确认撤销", "Tick the confirmation first", lang_));
     }
+    // Only digits reach this point, so the path segment is safe.
     const Reply revoked = Post("/api/v2/me/tokens/" + item + "/revoke",
                                nlohmann::json::object());
-    if (!revoked.ok) return Failure(revoked.error);
+    if (!revoked.ok) return Failure(AuthMessage(revoked));
     const std::string message = Tr("令牌已撤销", "Token revoked", lang_);
     const Reply after = Get("/api/v2/me/tokens.json");
     if (after.ok) {
+      const Reply sudo = SudoStatus(1);
       return {{"ok", true},
               {"message", message},
-              {"view", TokensView(after.body, lang_, message)}};
+              {"view", TokensView(after.body, lang_, message,
+                                  sudo.ok ? sudo.body
+                                          : nlohmann::json::object())}};
+    }
+    return {{"ok", true}, {"message", message}};
+  }
+
+  nlohmann::json ApproveApproval(const std::string& item,
+                                 const nlohmann::json& values) const {
+    if (!IsNumericId(item)) {
+      return Failure(
+          Tr("缺少或无效的批准请求编号", "Missing or invalid approval id",
+             lang_));
+    }
+    const std::string code = NormalizeApprovalCode(ValueText(values, "code"));
+    if (code.empty()) {
+      return Failure(Tr("同意码应为浏览器上显示的 2 位十六进制字符（0-9 / A-F）",
+                        "The consent code must be the 2 hex digits shown in "
+                        "the browser (0-9 / A-F)",
+                        lang_));
+    }
+    const Reply approved = Post("/api/v2/me/approvals/" + item + "/approve",
+                                nlohmann::json{{"code", code}});
+    if (!approved.ok) return Failure(AuthMessage(approved));
+    return RefreshApprovals(Tr("已批准请求", "Request approved", lang_));
+  }
+
+  nlohmann::json DenyApproval(const std::string& item,
+                              const nlohmann::json& values) const {
+    if (!IsNumericId(item)) {
+      return Failure(
+          Tr("缺少或无效的批准请求编号", "Missing or invalid approval id",
+             lang_));
+    }
+    if (!FormBool(values, "confirm", false)) {
+      return Failure(Tr("请先勾选确认拒绝", "Tick the confirmation first", lang_));
+    }
+    const Reply denied = Post("/api/v2/me/approvals/" + item + "/deny",
+                              nlohmann::json::object());
+    if (!denied.ok) return Failure(AuthMessage(denied));
+    return RefreshApprovals(Tr("已拒绝请求", "Request denied", lang_));
+  }
+
+  nlohmann::json RefreshApprovals(const std::string& message) const {
+    const Reply after = Get("/api/v2/me/approvals.json");
+    const nlohmann::json payload =
+        after.ok ? after.body : nlohmann::json::object();
+    return {{"ok", true},
+            {"message", message},
+            {"view", ApprovalsView(payload, lang_, message)}};
+  }
+
+  nlohmann::json CreateHook(const nlohmann::json& values) const {
+    const std::string direction =
+        ValueText(values, "direction") == "out" ? "out" : "in";
+    const bool enabled = FormBool(values, "enabled", true);
+    nlohmann::json body = nlohmann::json{
+        {"direction", direction}, {"enabled", enabled}};
+    const std::string name = ValueText(values, "name");
+    if (!name.empty()) body["name"] = name;
+    if (direction == "out") {
+      const std::string target_url = ValueText(values, "target_url");
+      if (target_url.empty()) {
+        return Failure(Tr("出站 Webhook 需要一个 http(s) 目标地址",
+                          "An outbound webhook needs an http(s) target URL",
+                          lang_));
+      }
+      body["target_url"] = target_url;
+      const std::string format = ValueText(values, "format");
+      if (!format.empty()) body["format"] = format;
+      const std::string secret = ValueText(values, "secret");
+      if (!secret.empty()) body["secret"] = secret;
+      const std::string header_auth = ValueText(values, "header_auth");
+      if (!header_auth.empty()) body["header_auth"] = header_auth;
+    }
+    const Reply created = Post("/api/v2/me/hooks", body);
+    if (!created.ok) return Failure(AuthMessage(created));
+    return {{"ok", true},
+            {"message", Tr("Webhook 已创建", "Webhook created", lang_)},
+            {"view", HookCreatedView(created.body, lang_)}};
+  }
+
+  nlohmann::json DeleteHook(const std::string& item,
+                            const nlohmann::json& values) const {
+    if (item.empty()) {
+      return Failure(Tr("缺少 Webhook 编号", "Missing webhook id", lang_));
+    }
+    if (!IsNumericId(item)) {
+      return Failure(Tr("Webhook 编号无效", "Invalid webhook id", lang_));
+    }
+    if (!FormBool(values, "confirm", false)) {
+      return Failure(Tr("请先勾选确认删除",
+                        "Tick the confirmation first", lang_));
+    }
+    const Reply deleted =
+        Post("/api/v2/me/hooks/" + item + "/delete", nlohmann::json::object());
+    if (!deleted.ok) return Failure(AuthMessage(deleted));
+    const std::string message =
+        Tr("Webhook 已删除", "Webhook deleted", lang_);
+    const Reply after = Get("/api/v2/me/hooks.json");
+    if (after.ok) {
+      return {{"ok", true},
+              {"message", message},
+              {"view", HooksView(after.body, lang_, message)}};
+    }
+    return {{"ok", true}, {"message", message}};
+  }
+
+  nlohmann::json TestHook(const std::string& item) const {
+    if (item.empty()) {
+      return Failure(Tr("缺少 Webhook 编号", "Missing webhook id", lang_));
+    }
+    if (!IsNumericId(item)) {
+      return Failure(Tr("Webhook 编号无效", "Invalid webhook id", lang_));
+    }
+    const Reply tested =
+        Post("/api/v2/me/hooks/" + item + "/test", nlohmann::json::object());
+    if (!tested.ok) {
+      std::string reason = AuthMessage(tested);
+      const nlohmann::json* meta = ErrorMeta(tested);
+      long long status_code = 0;
+      if (meta != nullptr &&
+          MetaInt(*meta, "status_code", status_code) && status_code > 0) {
+        reason += " (HTTP " + std::to_string(status_code) + ")";
+      }
+      return Failure(Tr("测试发送失败：", "Test delivery failed: ", lang_) +
+                     reason);
+    }
+    long long status_code = 0;
+    MetaInt(tested.body, "status_code", status_code);
+    const std::string server_message = ValueText(tested.body, "message");
+    const std::string result =
+        server_message.empty()
+            ? (status_code > 0 ? "HTTP " + std::to_string(status_code) : "")
+            : server_message;
+    const std::string message =
+        result.empty() ? Tr("测试已发送", "Test sent", lang_)
+                       : Tr("测试已发送：", "Test sent: ", lang_) + result;
+    const Reply after = Get("/api/v2/me/hooks.json");
+    if (after.ok) {
+      const nlohmann::json* hook = FindHook(after.body, item);
+      if (hook != nullptr) {
+        return {{"ok", true},
+                {"message", message},
+                {"view", HookDetailView(*hook, lang_, message)}};
+      }
+      return {{"ok", true},
+              {"message", message},
+              {"view", HooksView(after.body, lang_, message)}};
     }
     return {{"ok", true}, {"message", message}};
   }

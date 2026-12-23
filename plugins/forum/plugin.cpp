@@ -28,6 +28,9 @@ constexpr int kMinWidth = 40;
 constexpr int kMaxWidth = 200;
 constexpr int kPageSize = 20;
 constexpr int kAlertPageSize = 20;
+// Guard the notification-centre scans against a server that claims hasMore
+// forever or ignores the offset cursor.
+constexpr int kMaxAlertScanPages = 100;
 // Item ids on the alerts page are namespaced so they cannot be mistaken for
 // a Flarum discussion id.
 constexpr char kAlertPrefix[] = "alert:";
@@ -193,6 +196,12 @@ nlohmann::json AlertItem(const ForumNotice& notice, const std::string& lang) {
   return item;
 }
 
+int AdvanceAlertOffset(const ForumNoticePage& page, int current_offset) {
+  const int step = page.limit > 0 ? page.limit : kAlertPageSize;
+  const int base = std::max(page.offset, current_offset);
+  return base + step;
+}
+
 // The centre also carries ordinary site announcements; this page is only about
 // rows imported by the Flarum bridge.
 bool HasForumFlags(const ForumNoticePage& page) {
@@ -293,19 +302,18 @@ std::string PostLabel(const ForumPost& post, const std::string& lang,
 nlohmann::json PostOpsForm(const ForumThread& thread, const std::string& lang,
                            const std::string& viewer, bool can_post) {
   std::vector<const ForumPost*> posts;
-  bool can_like = false;
-  bool can_edit = false;
-  bool can_delete = false;
-  bool can_flag = false;
   for (const auto& post : thread.posts) {
     if (post.contentType != "comment") continue;
     posts.push_back(&post);
-    if (post.canLike) can_like = true;
-    if (post.canEdit) can_edit = true;
-    if (post.canDelete) can_delete = true;
-    if (post.canFlag) can_flag = true;
   }
   if (posts.empty()) return nlohmann::json();
+
+  // The action list belongs to the post selected by default (`posts.front()`,
+  // also the default value of the `post` select below). Flarum exposes the
+  // real per-post permissions and the viewer's like state; never advertise a
+  // mutually exclusive pair at once.
+  const ForumPost& current = *posts.front();
+  const bool liked = PostLiked(current, viewer);
 
   nlohmann::json actions = nlohmann::json::array();
   if (can_post && thread.discussion.canReply) {
@@ -314,25 +322,28 @@ nlohmann::json PostOpsForm(const ForumThread& thread, const std::string& lang,
   }
   actions.push_back({{"value", "profile"},
                      {"label", Tr("查看作者资料", "Author profile", lang)}});
-  if (can_post && can_like) {
-    actions.push_back(
-        {{"value", "like"}, {"label", Tr("点赞", "Like", lang)}});
-    actions.push_back({{"value", "unlike"},
-                       {"label", Tr("取消点赞", "Remove like", lang)}});
+  // Match Android's post menu: any signed-in viewer sees the single action
+  // for the post's current like state, never both at once.
+  if (can_post) {
+    if (liked) {
+      actions.push_back({{"value", "unlike"},
+                         {"label", Tr("取消点赞", "Remove like", lang)}});
+    } else {
+      actions.push_back(
+          {{"value", "like"}, {"label", Tr("点赞", "Like", lang)}});
+    }
   }
-  if (can_post && can_edit) {
+  if (can_post && current.canEdit) {
     actions.push_back(
         {{"value", "edit"}, {"label", Tr("编辑帖子", "Edit post", lang)}});
   }
-  if (can_post && can_delete) {
+  if (can_post && current.canDelete) {
     actions.push_back(
         {{"value", "delete"}, {"label", Tr("删除帖子", "Delete post", lang)}});
   }
-  if (can_post && can_flag) {
+  if (can_post && current.canFlag) {
     actions.push_back(
         {{"value", "report"}, {"label", Tr("举报帖子", "Report post", lang)}});
-    actions.push_back({{"value", "unreport"},
-                       {"label", Tr("撤销举报", "Withdraw report", lang)}});
   }
 
   nlohmann::json targets = nlohmann::json::array();
@@ -358,7 +369,8 @@ nlohmann::json PostOpsForm(const ForumThread& thread, const std::string& lang,
   fields.push_back({{"key", "content"},
                     {"label", Tr("内容（回复 / 编辑时填写）",
                                  "Content (reply / edit)", lang)},
-                    {"type", "multiline"}});
+                    {"type", "multiline"},
+                    {"initial", HtmlToMarkdown(current.contentHtml)}});
   fields.push_back({{"key", "reason"},
                     {"label", Tr("举报理由（可选）",
                                  "Report reason (optional)", lang)},
@@ -369,7 +381,6 @@ nlohmann::json PostOpsForm(const ForumThread& thread, const std::string& lang,
                     {"type", "bool"},
                     {"initial", "false"}});
 
-  (void)viewer;
   return {
       {"action", "ops"},
       {"item", thread.discussion.id},
@@ -682,7 +693,8 @@ class ForumExtension : public plugin::Plugin {
     // An anonymous visitor gets the main site's public broadcasts only, so the
     // bridge rows are invisible and the list would look like "no alerts".
     // Ask /me.json before falling through to an empty page. Signed-in users
-    // still walk a few pages because ordinary announcements may fill them.
+    // walk pages until a forum flag appears or the server says hasMore=false;
+    // ordinary announcements may fill several pages.
     if (!HasForumFlags(page.value)) {
       if (!MainSiteSignedIn(host())) {
         return ErrorView(
@@ -690,14 +702,16 @@ class ForumExtension : public plugin::Plugin {
                       "Forum alerts need a signed-in Spark ORG account", lang_))
             .dump();
       }
-      for (int i = 0; i < 3 && page.value.hasMore; ++i) {
-        const int step =
-            page.value.limit > 0 ? page.value.limit : kAlertPageSize;
-        offset = page.value.offset + step;
+      int scanned = 1;
+      while (!HasForumFlags(page.value) && page.value.hasMore &&
+             scanned < kMaxAlertScanPages) {
+        const int next_offset = AdvanceAlertOffset(page.value, offset);
+        if (next_offset <= offset) break;
+        offset = next_offset;
         auto next_page = FetchNoticeCenter(host(), kAlertPageSize, offset);
         if (!next_page.ok) return AlertError(next_page.error).dump();
         page = std::move(next_page);
-        if (HasForumFlags(page.value)) break;
+        ++scanned;
       }
     }
     return AlertListView(page.value, lang_).dump();
@@ -707,14 +721,22 @@ class ForumExtension : public plugin::Plugin {
     if (id.empty()) {
       return ErrorView(Tr("缺少通知编号", "no alert id", lang_)).dump();
     }
-    // The centre has no per-id endpoint; one request covers the newest 200
-    // rows, which is more than the list itself pages through here.
-    auto page = FetchNoticeCenter(host(), 200, 0);
-    if (!page.ok) return AlertError(page.error).dump();
-    for (const auto& notice : page.value.items) {
-      if (notice.id == id && notice.event == "forum.flag") {
-        return AlertDetailView(notice, lang_).dump();
+    // The centre has no per-id endpoint. The requested limit must stay within
+    // what the main site accepts (<= 100), so keep paging until the row is
+    // found or hasMore=false, with a hard scan cap against broken cursors.
+    int offset = 0;
+    for (int scanned = 0; scanned < kMaxAlertScanPages; ++scanned) {
+      auto page = FetchNoticeCenter(host(), kAlertPageSize, offset);
+      if (!page.ok) return AlertError(page.error).dump();
+      for (const auto& notice : page.value.items) {
+        if (notice.id == id && notice.event == "forum.flag") {
+          return AlertDetailView(notice, lang_).dump();
+        }
       }
+      if (!page.value.hasMore) break;
+      const int next_offset = AdvanceAlertOffset(page.value, offset);
+      if (next_offset <= offset) break;
+      offset = next_offset;
     }
     return ErrorView(Tr("通知不存在或已过期",
                         "This alert no longer exists", lang_))
@@ -846,9 +868,13 @@ class ForumExtension : public plugin::Plugin {
       if (post == nullptr) {
         return Rejected(Tr("请选择要编辑的帖子", "Pick a post to edit", lang_));
       }
-      if (content.empty()) {
+      if (Trim(content).empty()) {
+        // Never overwrite an existing post with an empty body when a host
+        // failed to apply the prefilled initial content and the user simply
+        // submitted the form.
         return Rejected(
-            Tr("帖子内容不能为空", "The post must not be empty", lang_));
+            Tr("帖子内容不能为空，原内容保持不变",
+               "The post must not be empty; the original was kept", lang_));
       }
       auto edited = client_.UpdatePost(postId, content);
       if (!edited.ok) return Rejected(Describe(edited.error));
@@ -1000,11 +1026,11 @@ class ForumExtension : public plugin::Plugin {
         break;
       }
     }
-    if (found == nullptr && results.value.size() == 1) {
-      found = &results.value.front();
-    }
+    // A fuzzy search result (even when it is the only row) is not enough to
+    // send a private message: require an exact username match until the UI
+    // can present an explicit recipient picker.
     if (found == nullptr || found->id.empty()) {
-      return Rejected(Tr("找不到唯一的用户: ", "No unique user found: ",
+      return Rejected(Tr("找不到精确匹配的用户: ", "No exact username match: ",
                          lang_) +
                       recipient);
     }

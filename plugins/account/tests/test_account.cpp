@@ -188,6 +188,335 @@ int main() {
     return Fail("error view");
   }
 
+  // Policy operations use the policy sudo level (default 20). The view shows
+  // the state's effective `need`, falling back to `policyLevel`.
+  const nlohmann::json policy_sudo = nlohmann::json::parse(
+      R"({"required":true,"need":20,"policyLevel":20,"points":0,
+          "methods":["totp","email"]})");
+  const nlohmann::json policy_view = spark::account_ext::SecurityDetailView(
+      kMe, "totp", "zh-cn", "", policy_sudo);
+  if (policy_view.dump().find("20 点") == std::string::npos) {
+    return Fail("policy sudo need");
+  }
+  if (FieldByKey(policy_view, "sudo_code") == nullptr ||
+      FieldByKey(policy_view, "sudo_email_code") == nullptr) {
+    return Fail("policy sudo fields");
+  }
+
+  const nlohmann::json app_sudo = nlohmann::json::parse(
+      R"({"required":true,"policyLevel":20,"methods":["app"]})");
+  const nlohmann::json app_view = spark::account_ext::SecurityDetailView(
+      kMe, "totp", "zh-cn", "", app_sudo);
+  const std::string app_text = app_view.dump();
+  if (app_text.find("手机批准") == std::string::npos ||
+      app_text.find("20 点") == std::string::npos) {
+    return Fail("app sudo note");
+  }
+  if (app_text.find("暂不支持") != std::string::npos) {
+    return Fail("app sudo must not be unsupported");
+  }
+
+  // Visibility diffs only send keys that actually changed, and missing form
+  // fields never overwrite the current state with a default.
+  const nlohmann::json empty_visibility = spark::account_ext::VisibilityChanges(
+      kMe, nlohmann::json::object());
+  if (!empty_visibility.is_object() || !empty_visibility.empty()) {
+    return Fail("visibility empty");
+  }
+  const nlohmann::json one_visibility =
+      spark::account_ext::VisibilityChanges(
+          kMe, nlohmann::json{{"searchable", "false"},
+                              {"profile", "true"},
+                              {"email_public", "false"}});
+  if (one_visibility.size() != 1 ||
+      one_visibility.value("searchable", true) != false ||
+      one_visibility.contains("profile") || one_visibility.contains("email")) {
+    return Fail("visibility single diff");
+  }
+  const nlohmann::json two_visibility =
+      spark::account_ext::VisibilityChanges(
+          kMe, nlohmann::json{{"profile", "false"}, {"email_public", "true"}});
+  if (two_visibility.size() != 2 ||
+      two_visibility.value("profile", true) != false ||
+      two_visibility.value("email", false) != true ||
+      two_visibility.contains("searchable")) {
+    return Fail("visibility two diff");
+  }
+  const nlohmann::json thin_me =
+      nlohmann::json::parse(R"({"user":{"username":"x"}})");
+  const nlohmann::json missing_visibility =
+      spark::account_ext::VisibilityChanges(
+          thin_me, nlohmann::json{{"email_public", "false"}});
+  if (missing_visibility.size() != 1 ||
+      missing_visibility.value("email", true) != false) {
+    return Fail("visibility missing current");
+  }
+  if (!spark::account_ext::VisibilityChanges(
+           thin_me, nlohmann::json{{"searchable", "true"}})
+           .empty()) {
+    return Fail("visibility unchanged default");
+  }
+
+  // TokenDetail: usable wins; otherwise active && !expired, with expires_at
+  // compared against now. Missing data must not claim the token is usable.
+  auto token_status = [](const nlohmann::json& token,
+                         long long now = 0) -> std::string {
+    const nlohmann::json view = spark::account_ext::TokenDetailView(
+        token, "zh-cn", nlohmann::json::object(), now);
+    if (view.value("type", "") != "detail") return {};
+    return MetaValue(view, "状态");
+  };
+  if (token_status(nlohmann::json{{"id", 1},
+                                  {"label", "past"},
+                                  {"active", true},
+                                  {"expires_at", "2000-01-01 00:00:00"}}) !=
+      "已过期") {
+    return Fail("token expired by expires_at");
+  }
+  if (token_status(nlohmann::json{{"id", 1},
+                                  {"label", "future"},
+                                  {"active", true},
+                                  {"expires_at", "2999-01-01 00:00:00"}}) !=
+      "有效") {
+    return Fail("token usable by future expires_at");
+  }
+  if (token_status(nlohmann::json{{"id", 1},
+                                  {"label", "boundary"},
+                                  {"active", true},
+                                  {"expires_at", "2000-01-01 00:00:00"}},
+                   946684800) != "已过期") {
+    return Fail("token expires_at boundary");
+  }
+  if (token_status(nlohmann::json{{"id", 1},
+                                  {"label", "never"},
+                                  {"active", true},
+                                  {"expires_at", nullptr}}) != "有效") {
+    return Fail("token never expires");
+  }
+  if (token_status(nlohmann::json{{"id", 1}, {"label", "unknown"}}) !=
+      "有效需确认") {
+    return Fail("token unknown status");
+  }
+  if (token_status(nlohmann::json{{"id", 1},
+                                  {"active", true},
+                                  {"usable", false},
+                                  {"expired", false}}) != "不可用") {
+    return Fail("token explicitly not usable");
+  }
+  if (token_status(nlohmann::json{{"id", 1},
+                                  {"active", false},
+                                  {"usable", false}}) != "已撤销") {
+    return Fail("token revoked");
+  }
+  if (token_status(nlohmann::json{{"id", 1},
+                                  {"active", true},
+                                  {"usable", false},
+                                  {"expired", true}}) != "已过期") {
+    return Fail("token usable false expired");
+  }
+
+  // Phone approvals: empty state, pending list (without consent codes), and
+  // detail with approve + deny forms.
+  const nlohmann::json empty_approvals = spark::account_ext::ApprovalsView(
+      nlohmann::json::parse(R"({"requests":[]})"), "zh-cn");
+  if (empty_approvals.value("type", "") != "list") {
+    return Fail("approvals empty type");
+  }
+  if (!empty_approvals.at("items").empty()) {
+    return Fail("approvals empty items");
+  }
+  if (empty_approvals.dump().find("没有待批准") == std::string::npos) {
+    return Fail("approvals empty copy");
+  }
+  const nlohmann::json approvals_payload = nlohmann::json::parse(R"({
+    "requests": [
+      {"id": 12, "kind": "login", "detail": "登录 jianyin",
+       "ip": "203.0.113.5", "userAgent": "Spark/1.0",
+       "createdAt": "2026-12-23 10:00:00", "expiresIn": 120,
+       "code": "DEAD"},
+      {"id": 13, "kind": "sudo", "detail": "sudo 提升",
+       "ip": "198.51.100.7", "userAgent": "Browser",
+       "createdAt": "2026-12-23 10:01:00", "expiresIn": 60}
+    ]})");
+  const nlohmann::json approvals =
+      spark::account_ext::ApprovalsView(approvals_payload, "zh-cn");
+  if (approvals.at("items").size() != 2) return Fail("approvals items");
+  if (approvals.at("items").at(0).value("id", "") != "12" ||
+      approvals.at("items").at(0).value("title", "") != "登录 jianyin") {
+    return Fail("approvals first item");
+  }
+  const std::string subtitle =
+      approvals.at("items").at(0).value("subtitle", "");
+  if (subtitle.find("203.0.113.5") == std::string::npos ||
+      subtitle.find("Spark/1.0") == std::string::npos ||
+      subtitle.find("2026-12-23 10:00:00") == std::string::npos ||
+      subtitle.find("120") == std::string::npos) {
+    return Fail("approvals subtitle fields");
+  }
+  if (approvals.dump().find("DEAD") != std::string::npos) {
+    return Fail("approvals leaked consent code");
+  }
+  if (spark::account_ext::FindApproval(approvals_payload, "12") == nullptr ||
+      spark::account_ext::FindApproval(approvals_payload, "99") != nullptr) {
+    return Fail("find approval");
+  }
+  const nlohmann::json approval_detail =
+      spark::account_ext::ApprovalDetailView(
+          *spark::account_ext::FindApproval(approvals_payload, "12"),
+          "zh-cn");
+  if (approval_detail.value("type", "") != "detail" ||
+      approval_detail.value("item", "") != "12") {
+    return Fail("approval detail");
+  }
+  if (approval_detail.at("form").value("action", "") != "approval.approve") {
+    return Fail("approval approve form");
+  }
+  const nlohmann::json* code_field = FieldByKey(approval_detail, "code");
+  if (code_field == nullptr || !code_field->value("required", false) ||
+      code_field->value("type", "") != "text") {
+    return Fail("approval code field");
+  }
+  if (!approval_detail.contains("deny_form") ||
+      approval_detail.at("deny_form").value("action", "") != "approval.deny") {
+    return Fail("approval deny form");
+  }
+  bool deny_confirm = false;
+  for (const auto& field :
+       approval_detail.at("deny_form").at("fields")) {
+    if (field.value("key", "") == "confirm" &&
+        field.value("type", "") == "bool") {
+      deny_confirm = true;
+    }
+  }
+  if (!deny_confirm) return Fail("approval deny confirm");
+  if (!approval_detail.contains("forms") ||
+      !approval_detail.at("forms").is_array() ||
+      approval_detail.at("forms").size() != 2) {
+    return Fail("approval forms array");
+  }
+  if (MetaValue(approval_detail, "IP") != "203.0.113.5" ||
+      MetaValue(approval_detail, "客户端") != "Spark/1.0") {
+    return Fail("approval detail meta");
+  }
+  if (approval_detail.dump().find("DEAD") != std::string::npos) {
+    return Fail("approval detail leaked consent code");
+  }
+
+  if (!spark::account_ext::IsNumericId("12") ||
+      spark::account_ext::IsNumericId("") ||
+      spark::account_ext::IsNumericId("1a") ||
+      spark::account_ext::IsNumericId("12/3") ||
+      spark::account_ext::IsNumericId("-1")) {
+    return Fail("numeric id validation");
+  }
+  if (spark::account_ext::NormalizeApprovalCode("ab") != "AB" ||
+      spark::account_ext::NormalizeApprovalCode(" a B ") != "AB" ||
+      !spark::account_ext::NormalizeApprovalCode("zz").empty() ||
+      !spark::account_ext::NormalizeApprovalCode("A").empty() ||
+      !spark::account_ext::NormalizeApprovalCode("ABC").empty()) {
+    return Fail("approval code normalization");
+  }
+
+  // Webhooks: list (with max), detail forms (outbound test + delete), and the
+  // one-time credential view.
+  const nlohmann::json hooks_payload = nlohmann::json::parse(R"({
+    "max": 5,
+    "hooks": [
+      {"id": 9, "user_id": 1, "target_user": "jianyin", "name": "phone push",
+       "direction": "in", "format": "json", "token_hint": "sparkhook_ab",
+       "target_url": "", "has_secret": false, "has_auth": false,
+       "enabled": true, "endpoint": "/api/v2/hook/9", "last_status": 200,
+       "last_at": "2026-12-23 10:00:00", "created_by": "jianyin",
+       "created_at": "2026-12-20 09:00:00"},
+      {"id": 8, "user_id": 1, "target_user": "jianyin", "name": "US mirror",
+       "direction": "out", "format": "json", "token_hint": "",
+       "target_url": "https://example.org/hook", "has_secret": true,
+       "has_auth": true, "enabled": false, "endpoint": "",
+       "last_status": null, "last_at": null, "created_by": "jianyin",
+       "created_at": "2026-12-19 09:00:00"}
+    ]})");
+  const nlohmann::json hooks =
+      spark::account_ext::HooksView(hooks_payload, "zh-cn");
+  if (hooks.value("type", "") != "list") return Fail("hooks view type");
+  if (hooks.at("items").size() != 2) return Fail("hooks items");
+  if (hooks.at("items").at(0).value("title", "") != "phone push" ||
+      hooks.at("items").at(0).value("badge", "") != "入站") {
+    return Fail("inbound hook item");
+  }
+  if (hooks.at("items").at(1).value("badge", "") != "已停用" ||
+      hooks.at("items").at(1).value("subtitle", "").find(
+          "https://example.org/hook") == std::string::npos) {
+    return Fail("outbound hook item");
+  }
+  if (hooks.dump().find("2 / 5") == std::string::npos) {
+    return Fail("hooks max count");
+  }
+  if (hooks.at("form").value("action", "") != "hook.create") {
+    return Fail("hooks create form");
+  }
+  const std::string direction_type =
+      [&]() -> std::string {
+        for (const auto& field : hooks.at("form").at("fields")) {
+          if (field.value("key", "") == "direction") {
+            return field.value("type", "");
+          }
+        }
+        return {};
+      }();
+  if (direction_type != "select") return Fail("hook direction select");
+  if (spark::account_ext::FindHook(hooks_payload, "9") == nullptr ||
+      spark::account_ext::FindHook(hooks_payload, "99") != nullptr) {
+    return Fail("find hook");
+  }
+  const nlohmann::json out_detail = spark::account_ext::HookDetailView(
+      *spark::account_ext::FindHook(hooks_payload, "8"), "zh-cn");
+  if (out_detail.value("type", "") != "detail" ||
+      out_detail.value("item", "") != "8") {
+    return Fail("outbound detail");
+  }
+  if (MetaValue(out_detail, "目标 URL") != "https://example.org/hook") {
+    return Fail("outbound detail meta");
+  }
+  if (!out_detail.contains("forms") ||
+      out_detail.at("forms").size() != 2 ||
+      out_detail.at("forms").at(0).value("action", "") != "hook.test" ||
+      out_detail.at("forms").at(1).value("action", "") != "hook.delete") {
+    return Fail("outbound detail forms");
+  }
+  const nlohmann::json in_detail = spark::account_ext::HookDetailView(
+      *spark::account_ext::FindHook(hooks_payload, "9"), "zh-cn");
+  if (!in_detail.contains("forms") ||
+      in_detail.at("forms").size() != 1 ||
+      in_detail.at("forms").at(0).value("action", "") != "hook.delete") {
+    return Fail("inbound detail forms");
+  }
+  if (MetaValue(in_detail, "端点") != "/api/v2/hook/9") {
+    return Fail("inbound endpoint meta");
+  }
+  const nlohmann::json created_in = spark::account_ext::HookCreatedView(
+      nlohmann::json::parse(R"({
+        "hook": {"id": 10, "name": "new", "direction": "in",
+                 "enabled": true, "endpoint": "/api/v2/hook/10"},
+        "token": "sparkhook_secret", "endpoint": "/api/v2/hook/10"})"),
+      "zh-cn");
+  if (created_in.value("type", "") != "detail" ||
+      created_in.at("secret_text").get<std::string>().find(
+          "sparkhook_secret") == std::string::npos ||
+      created_in.at("secret_text").get<std::string>().find(
+          "/api/v2/hook/10") == std::string::npos) {
+    return Fail("inbound created secret");
+  }
+  const nlohmann::json created_out = spark::account_ext::HookCreatedView(
+      nlohmann::json::parse(R"({
+        "hook": {"id": 11, "name": "new out", "direction": "out",
+                 "enabled": true},
+        "secret": "outsecret"})"),
+      "en-us");
+  if (created_out.at("secret_text").get<std::string>().find("outsecret") ==
+      std::string::npos) {
+    return Fail("outbound created secret");
+  }
+
   std::printf("account extension tests passed\n");
   return 0;
 }
